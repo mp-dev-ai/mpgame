@@ -1,0 +1,12 @@
+# 只排除没必要进镜像的东西；assets/ 下的贴图、模型必须保留
+node_modules
+npm-debug.log
+*.log
+_s.out.log
+_s.err.log
+.git
+.gitignore
+.DS_Store
+preview.png
+inject_model.js
+strip_b64.js

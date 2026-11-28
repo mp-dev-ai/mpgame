@@ -1,0 +1,15 @@
+{
+  "name": "extraction-greybox",
+  "version": "1.0.0",
+  "description": "搜打撤灰盒地图（Three.js 客户端 + Node/ws 联机服务端）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.23.0"
+  }
+}

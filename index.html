@@ -1,0 +1,2798 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>搜打撤灰盒地图 · 网页原型</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b0d11;color:#eaeaea;
+            font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+
+  #hud{position:fixed;top:12px;left:12px;z-index:10;
+       background:rgba(12,15,20,.74);border:1px solid rgba(120,180,255,.32);
+       border-radius:12px;padding:12px 15px;font-size:14px;line-height:1.85;min-width:218px;
+       box-shadow:0 8px 26px rgba(0,0,0,.45);backdrop-filter:blur(6px);pointer-events:none}
+  #hud .row{display:flex;justify-content:space-between;gap:16px}
+  #hud b{color:#8fb8ff;font-weight:600}
+  .val{font-variant-numeric:tabular-nums;font-weight:700;color:#fff;letter-spacing:.3px}
+  #hud .done{color:#69e08a}
+  #hud .hold{color:#ffd166}
+
+  #hint{position:fixed;left:12px;bottom:12px;z-index:10;max-width:70vw;
+        background:rgba(12,15,20,.7);border-radius:9px;padding:8px 12px;
+        font-size:12.5px;color:#b9c2cf;line-height:1.7;pointer-events:none}
+  #hint kbd{background:#1d2330;border:1px solid #39435a;border-radius:4px;padding:0 5px;font-size:11.5px;color:#dfe6f2}
+
+  #src{position:fixed;right:12px;top:12px;z-index:10;font-size:12px;color:#93a0b3;
+       background:rgba(12,15,20,.7);border:1px solid rgba(120,180,255,.16);
+       padding:6px 11px;border-radius:9px;pointer-events:none}
+
+  /* 暗角（Vignette）：纯 CSS 覆盖层，零 3D 开销，让画面像战争片 */
+  #vig{position:fixed;inset:0;z-index:6;pointer-events:none;
+       background:
+         radial-gradient(ellipse 80% 70% at 50% 48%, rgba(0,0,0,0) 52%, rgba(0,0,0,.26) 82%, rgba(0,0,0,.56) 100%)}
+  /* 轻尘/颗粒：叠一层极淡的暖灰，压掉"卡通亮" */
+  #grade{position:fixed;inset:0;z-index:5;pointer-events:none;mix-blend-mode:multiply;
+         background:linear-gradient(180deg, rgba(212,208,200,.12) 0%, rgba(190,187,180,.07) 45%, rgba(112,110,106,.14) 100%)}
+
+  #crosshair{position:fixed;left:50%;top:50%;width:0;height:0;z-index:14;
+             pointer-events:none;--spread:7px}
+  #crosshair i{position:absolute;display:block;background:rgba(255,255,255,.92);border-radius:1px;
+               box-shadow:0 0 3px rgba(0,0,0,.9)}
+  #crosshair i.t,#crosshair i.b{width:2px;height:7px;left:-1px}
+  #crosshair i.l,#crosshair i.r{width:7px;height:2px;top:-1px}
+  #crosshair i.t{bottom:var(--spread)}
+  #crosshair i.b{top:var(--spread)}
+  #crosshair i.l{right:var(--spread)}
+  #crosshair i.r{left:var(--spread)}
+
+  #muzzle{position:fixed;left:50%;top:50%;width:150px;height:150px;z-index:13;
+          transform:translate(-50%,-50%);pointer-events:none;opacity:0;
+          background:radial-gradient(circle, rgba(255,246,205,.95) 0%, rgba(255,190,70,.55) 22%, rgba(255,110,0,0) 58%)}
+
+  #ammo{position:fixed;right:14px;bottom:14px;z-index:10;min-width:152px;
+        background:rgba(12,15,20,.74);border:1px solid rgba(120,180,255,.32);border-radius:12px;
+        padding:10px 15px;text-align:right;color:#dfe6f2;pointer-events:none;
+        box-shadow:0 8px 26px rgba(0,0,0,.45)}
+  #ammo .mag{font-size:27px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:1px}
+  #ammo .inf{color:#8fa3b0;font-size:15px}
+  #ammo .rlb{margin-top:6px;height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;display:none}
+  #ammo .rlb i{display:block;height:100%;width:0;background:#ffd166}
+  #ammo.reloading .rlb{display:block}
+  #ammo .tip{margin-top:4px;font-size:11.5px;color:#8fa3b0}
+
+  #prompt{position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);z-index:11;display:none;
+          background:rgba(12,15,20,.82);border:1px solid rgba(90,230,255,.5);border-radius:9px;
+          padding:7px 14px;font-size:13.5px;color:#e8fbff;pointer-events:none;white-space:nowrap}
+  #prompt b{display:inline-block;background:#0e2b33;border:1px solid #2ff0ff;border-radius:5px;
+            padding:0 7px;margin-right:6px;color:#7ff5ff}
+  #prompt .v{color:#7dffcf;font-weight:700}
+
+  #damage{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;
+          background:radial-gradient(ellipse at center, rgba(255,0,0,0) 42%, rgba(220,25,25,.62) 100%)}
+
+  #rad{position:fixed;inset:0;z-index:14;pointer-events:none;opacity:0;transition:opacity .25s;
+       background:radial-gradient(ellipse at center, rgba(0,255,80,0) 35%, rgba(30,220,90,.34) 100%);
+       box-shadow:inset 0 0 150px rgba(40,255,110,.55)}
+  #rad .warn{position:absolute;left:50%;top:15%;transform:translateX(-50%);
+             background:rgba(6,26,12,.82);border:1px solid rgba(60,255,130,.6);border-radius:9px;
+             padding:7px 16px;font-size:14px;font-weight:800;color:#8dffb8;letter-spacing:1px;
+             animation:radPulse 1s ease-in-out infinite}
+  @keyframes radPulse{0%,100%{opacity:.72}50%{opacity:1}}
+
+  #result{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;
+          background:radial-gradient(circle at 50% 45%,rgba(10,20,26,.78),rgba(3,5,7,.95))}
+  #result .card{text-align:center;padding:36px 48px;border-radius:18px;border:1px solid rgba(90,230,255,.45);
+                background:rgba(8,16,22,.86);box-shadow:0 24px 70px rgba(0,0,0,.6)}
+  #result .big{font-size:42px;font-weight:800;letter-spacing:3px;color:#7dffcf;
+               text-shadow:0 0 26px rgba(90,255,200,.5)}
+  #result .sub{margin-top:14px;font-size:18px;color:#d7e6ee}
+  #result .sub .val{font-size:27px;color:#ffe27a;font-weight:800}
+  #result .zone{margin-top:8px;font-size:13px;color:#8fa3b0}
+  #result button{margin-top:24px;padding:11px 30px;border-radius:11px;border:none;cursor:pointer;
+                 background:#2ff0ff;color:#04222a;font-weight:800;font-size:15px;letter-spacing:1px}
+
+  #result .card.fail{border-color:rgba(255,90,90,.55)}
+  #result .card.fail .big{color:#ff8f8f;text-shadow:0 0 26px rgba(255,80,80,.5)}
+
+  #hud .hpbar{height:7px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden;margin:3px 0 5px}
+  #hud .hpbar i{display:block;height:100%;width:100%;background:#69e08a}
+  #hud .hpbar.ap i{background:#5aa9ff}
+
+  #hall{position:fixed;inset:0;z-index:45;display:none;align-items:center;justify-content:center;
+        background:radial-gradient(circle at 50% 40%,rgba(16,22,32,.94),rgba(4,6,9,.98))}
+  #hall.show{display:flex}
+  #hall .card{width:min(900px,92vw);max-height:93vh;overflow:auto;padding:26px 30px;border-radius:18px;
+              border:1px solid rgba(120,180,255,.32);background:rgba(9,14,20,.94);box-shadow:0 24px 70px rgba(0,0,0,.6)}
+  #hall h1{margin:0 0 4px;font-size:24px;letter-spacing:5px;text-align:center;color:#cfe0ff}
+  #hall .moneyRow{text-align:center;font-size:14px;color:#8fa3b0;margin-bottom:18px}
+  #hall .moneyRow span{font-size:25px;font-weight:800;color:#ffd23f;font-variant-numeric:tabular-nums;margin-left:6px}
+  #hall .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  #hall .pcard{border:1px solid rgba(120,180,255,.25);border-radius:14px;padding:15px;background:rgba(12,18,26,.82);
+               cursor:pointer;transition:.15s}
+  #hall .pcard:hover{transform:translateY(-2px);border-color:rgba(120,180,255,.55)}
+  #hall .pcard.sel{border-color:#2ff0ff;box-shadow:0 0 0 1px #2ff0ff inset,0 8px 24px rgba(47,240,255,.18)}
+  #hall .pcard.locked{opacity:.45}
+  #hall .pcard .pn{font-size:17px;font-weight:800;color:#fff;margin-bottom:8px}
+  #hall .pcard .pr{font-size:13px;color:#a9b6c6;line-height:1.95}
+  #hall .pcard .pc{margin-top:10px;font-size:15px;font-weight:800}
+  #hall .pcard .pc.free{color:#69e08a}
+  #hall .pcard .pc.paid{color:#ffd23f}
+  #hall button{display:block;width:100%;margin-top:20px;padding:14px;border:none;border-radius:12px;cursor:pointer;
+               background:#2ff0ff;color:#04222a;font-weight:800;font-size:17px;letter-spacing:2px}
+  #hall button:disabled{background:#39445a;color:#8c98ab;cursor:not-allowed}
+  #hall .note{margin-top:12px;text-align:center;font-size:13px;color:#9fb0c2;min-height:20px;line-height:1.7}
+  #hall .wipe{margin-top:12px;text-align:center;font-size:12px;color:#6a7686;cursor:pointer;text-decoration:underline}
+
+  #overlay{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+           cursor:pointer;background:radial-gradient(circle at 50% 42%,rgba(18,24,36,.86),rgba(5,6,9,.97))}
+  #overlay .card{max-width:600px;text-align:center;padding:30px 34px;border-radius:16px;
+                 border:1px solid rgba(120,180,255,.3);background:rgba(10,13,20,.72);
+                 box-shadow:0 20px 60px rgba(0,0,0,.55)}
+  #overlay h1{font-size:21px;margin:0 0 12px;letter-spacing:.5px}
+  #overlay p{color:#aab4c2;font-size:14px;line-height:1.9;margin:7px 0}
+  #overlay .keys{color:#cfd8e6;font-size:13.5px;margin-top:12px}
+  #overlay .keys span{display:inline-block;margin:3px 7px}
+  #overlay .go{margin-top:20px;display:inline-block;padding:11px 26px;border-radius:11px;
+               background:#2f6bff;color:#fff;font-weight:700;letter-spacing:.5px;
+               box-shadow:0 8px 22px rgba(47,107,255,.35)}
+  #overlay .err{margin-top:14px;color:#ff9a9a;font-size:13px;display:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="grade"></div>
+<div id="vig"></div>
+
+<div id="hud">
+  <div class="row"><b>生命</b><span class="val" id="hp">100</span></div>
+  <div class="hpbar"><i id="hpfill"></i></div>
+  <div class="row"><b>护甲</b><span class="val" id="armor">0</span></div>
+  <div class="hpbar ap"><i id="armorfill"></i></div>
+  <div class="row"><b>武器</b><span class="val" id="weapon">手枪</span></div>
+  <div class="row"><b>计时器</b><span class="val" id="t">0.00</span></div>
+  <div class="row"><b>背包价值</b><span class="val" id="val">0</span></div>
+  <div class="row"><b>本局带出</b><span class="val" id="banked">0</span></div>
+  <div class="row"><b>总资产</b><span class="val" id="money">0</span></div>
+  <div class="row"><b>A 撤离 (3s)</b><span class="val" id="ta">--</span></div>
+  <div class="row"><b>B 撤离 (5s)</b><span class="val" id="tb">--</span></div>
+</div>
+
+<div id="src">地图来源：加载中…</div>
+<div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+<div id="muzzle"></div>
+
+<div id="hint">
+  <kbd>W A S D</kbd> / <kbd>方向键</kbd> 移动 · <kbd>鼠标</kbd> 视角 · <kbd>左键</kbd> 开火 ·
+  <kbd>Shift</kbd> 疾跑 · <kbd>Space</kbd> 跳 · <kbd>F</kbd> 换弹 · <kbd>E</kbd> 拾取 · <kbd>Tab</kbd> 计分板 · <kbd>R</kbd> 重置 · <kbd>Esc</kbd> 解锁
+</div>
+
+<div id="hall">
+  <div class="card">
+    <h1>准 备 大 厅</h1>
+    <div class="moneyRow">总资产 <span id="hallMoney">0</span></div>
+    <div class="presets" id="presetList"></div>
+    <button id="enterBtn">装备并进入对局</button>
+    <div class="note" id="hallNote">选一套配装，点「装备并进入对局」</div>
+    <div class="wipe" id="wipeBtn">清空存档（测试用）</div>
+  </div>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <h1>搜打撤灰盒地图 · 网页原型</h1>
+    <p>点击任意处开始（锁定鼠标后进入第一人称）</p>
+    <p class="keys">
+      <span>W A S D / 方向键 移动</span>·<span>鼠标 转向</span>·<span>Shift 疾跑</span>·<span>Space 跳</span>·<span>左键 开火</span>·<span>F 换弹</span>·<span>E 拾取</span>·<span>R 重置</span>
+    </p>
+    <p>出生点在地图南侧外圈。<b>捡起发光物资箱</b>（+1000 价值）、在 <b>A 点停留 3 秒 / B 点停留 5 秒</b>即可撤离结算（价值存入「累计带出」）。</p>
+    <p style="color:#ff9a9a">⚠ 联机 PvP：地图上其他<b>彩色方块就是真人玩家</b>。<br>鼠标左键开火（头部 50 / 躯干 25），被打死会<b>物资清零并在出生点复活</b>。</p>
+    <span class="go">点击开始</span>
+    <div class="err" id="err"></div>
+  </div>
+</div>
+
+<div id="prompt"><b>E</b> 拾取物资 <span class="v">+1000</span></div>
+<div id="extract"><div class="ring"></div><div class="lbl">撤离中</div></div>
+<div id="damage"></div>
+<div id="rad"><div class="warn">☢ 辐射区 · 每秒 -5 HP（护甲无效）</div></div>
+<div id="feed"></div>
+
+<div id="death">
+  <div class="box">
+    <div class="big">你被击倒了</div>
+    <div class="sub"><span id="deathSec">3</span> 秒后返回大厅</div>
+    <div class="by" id="deathBy"></div>
+  </div>
+</div>
+
+<div id="board">
+  <div class="card">
+    <div class="ttl">带 出 价 值 排 行 榜 <span class="hint">（按住 Tab · 按累计带出排序）</span></div>
+    <table>
+      <thead><tr><th>#</th><th>玩家</th><th>击杀</th><th>累计带出</th><th>背包</th><th>状态</th></tr></thead>
+      <tbody id="boardBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div id="ammo">
+  <span class="mag" id="ammoMag">30</span><span class="inf"> / ∞</span>
+  <div class="rlb"><i id="reloadFill"></i></div>
+  <div class="tip">左键开火 · F 换弹</div>
+</div>
+
+<div id="result">
+  <div class="card">
+    <div class="big">撤离成功！</div>
+    <div class="sub">带出物资：<span class="val">0</span> 价值</div>
+    <div class="zone">— 撤离点</div>
+    <button id="restart">重新开始 (R)</button>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.161.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+/* ===================== 地图数据（与 map.obj 同源，几何完全一致） ===================== */
+/*MAP_DATA_START*/
+const MAP = [
+  ["Ground",0,0,600,600,-0.5,0,"M_Ground"],
+  ["Spawn_Pad",0,-216,18,18,0,0.4,"M_Spawn"],
+  ["Spawn_Marker",0,-216,2.4,2.4,0,5,"M_Spawn"],
+  ["ExtractA_Pad",-196,-132,24,24,0,0.4,"M_Extract"],
+  ["ExtractA_Marker",-196,-132,2.8,2.8,0,6,"M_Extract"],
+  ["ExtractB_WallN",168,183,32,2,0,3,"M_Extract"],
+  ["ExtractB_WallE",183,168,2,32,0,3,"M_Extract"],
+  ["ExtractB_WallW",153,168,2,32,0,3,"M_Extract"],
+  ["ExtractB_Pad",168,168,24,24,0,0.4,"M_Extract"],
+  ["ExtractB_Marker",168,168,2.8,2.8,0,6,"M_Extract"],
+  ["ExtractB_Point5s",168,168,10,10,0.4,0.7,"M_Extract"],
+  ["Overlook_S",168,119,20,2,0,14,"M_Mid"],
+  ["Overlook_E",177,128,2,20,0,14,"M_Mid"],
+  ["Overlook_W",159,128,2,20,0,14,"M_Mid"],
+  ["Overlook_N_Low",168,137,20,2,0,9,"M_Mid"],
+  ["Overlook_N_High",168,137,20,2,11,14,"M_Mid"],
+  ["RouteOverwatch_N",116,201,20,2,0,13,"M_Mid"],
+  ["RouteOverwatch_W",107,192,2,20,0,13,"M_Mid"],
+  ["RouteOverwatch_E_Low",125,192,2,20,0,8,"M_Mid"],
+  ["RouteOverwatch_E_High",125,192,2,20,10,13,"M_Mid"],
+  ["RouteOverwatch_S_Low",116,183,20,2,0,8,"M_Mid"],
+  ["RouteOverwatch_S_High",116,183,20,2,10,13,"M_Mid"],
+  ["MidBldg0_N0",85.5,17,15,2,0,6,"M_Mid"],
+  ["MidBldg0_N1",106.5,17,15,2,0,6,"M_Mid"],
+  ["MidBldg0_S0",96,-17,36,2,0,6,"M_Mid"],
+  ["MidBldg0_E0",113,0,2,36,0,6,"M_Mid"],
+  ["MidBldg0_W0",79,-10.5,2,15,0,6,"M_Mid"],
+  ["MidBldg0_W1",79,10.5,2,15,0,6,"M_Mid"],
+  ["MidBldg1_N0",57.3823,84.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg1_N1",78.3823,84.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg1_S0",67.8823,50.8823,36,2,0,6,"M_Mid"],
+  ["MidBldg1_E0",84.8823,67.8823,2,36,0,6,"M_Mid"],
+  ["MidBldg1_W0",50.8823,57.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg1_W1",50.8823,78.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg2_N0",0,113,36,2,0,6,"M_Mid"],
+  ["MidBldg2_S0",-10.5,79,15,2,0,6,"M_Mid"],
+  ["MidBldg2_S1",10.5,79,15,2,0,6,"M_Mid"],
+  ["MidBldg2_E0",17,96,2,36,0,6,"M_Mid"],
+  ["MidBldg2_W0",-17,85.5,2,15,0,6,"M_Mid"],
+  ["MidBldg2_W1",-17,106.5,2,15,0,6,"M_Mid"],
+  ["MidBldg3_N0",-67.8823,84.8823,36,2,0,6,"M_Mid"],
+  ["MidBldg3_S0",-78.3823,50.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg3_S1",-57.3823,50.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg3_E0",-50.8823,67.8823,2,36,0,6,"M_Mid"],
+  ["MidBldg3_W0",-84.8823,57.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg3_W1",-84.8823,78.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg4_N0",-96,17,36,2,0,6,"M_Mid"],
+  ["MidBldg4_S0",-106.5,-17,15,2,0,6,"M_Mid"],
+  ["MidBldg4_S1",-85.5,-17,15,2,0,6,"M_Mid"],
+  ["MidBldg4_E0",-79,-10.5,2,15,0,6,"M_Mid"],
+  ["MidBldg4_E1",-79,10.5,2,15,0,6,"M_Mid"],
+  ["MidBldg4_W0",-113,0,2,36,0,6,"M_Mid"],
+  ["MidBldg5_N0",-67.8823,-50.8823,36,2,0,6,"M_Mid"],
+  ["MidBldg5_S0",-78.3823,-84.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg5_S1",-57.3823,-84.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg5_E0",-50.8823,-78.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg5_E1",-50.8823,-57.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg5_W0",-84.8823,-67.8823,2,36,0,6,"M_Mid"],
+  ["MidBldg6_N0",-10.5,-79,15,2,0,6,"M_Mid"],
+  ["MidBldg6_N1",10.5,-79,15,2,0,6,"M_Mid"],
+  ["MidBldg6_S0",-0,-113,36,2,0,6,"M_Mid"],
+  ["MidBldg6_E0",17,-106.5,2,15,0,6,"M_Mid"],
+  ["MidBldg6_E1",17,-85.5,2,15,0,6,"M_Mid"],
+  ["MidBldg6_W0",-17,-96,2,36,0,6,"M_Mid"],
+  ["MidBldg7_N0",57.3823,-50.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg7_N1",78.3823,-50.8823,15,2,0,6,"M_Mid"],
+  ["MidBldg7_S0",67.8823,-84.8823,36,2,0,6,"M_Mid"],
+  ["MidBldg7_E0",84.8823,-78.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg7_E1",84.8823,-57.3823,2,15,0,6,"M_Mid"],
+  ["MidBldg7_W0",50.8823,-67.8823,2,36,0,6,"M_Mid"],
+  ["MidCourtCover0",29.826,42.5959,9,6,0,1.8,"M_Mid"],
+  ["MidCourtCover1",-17.785,48.864,9,6,0,1.8,"M_Mid"],
+  ["MidCourtCover2",-50.2281,13.4586,9,6,0,1.8,"M_Mid"],
+  ["MidCourtCover3",-42.5959,-29.826,9,6,0,1.8,"M_Mid"],
+  ["MidCourtCover4",-4.5321,-51.8021,9,6,0,1.8,"M_Mid"],
+  ["MidCourtCover5",29.826,-42.5959,9,6,0,1.8,"M_Mid"],
+  ["MidOuterBlock0",118.4013,43.0945,10,8,0,2.2,"M_Mid"],
+  ["MidOuterBlock1",43.0945,118.4013,10,8,0,2.2,"M_Mid"],
+  ["MidOuterBlock2",-80.9912,96.5216,10,8,0,2.2,"M_Mid"],
+  ["MidOuterBlock3",-118.4013,-43.0945,10,8,0,2.2,"M_Mid"],
+  ["MidOuterBlock4",-43.0945,-118.4013,10,8,0,2.2,"M_Mid"],
+  ["MidOuterBlock5",96.5216,-80.9912,10,8,0,2.2,"M_Mid"],
+  ["InnerRoom_N0",0,23,48,2,0,4,"M_Inner"],
+  ["InnerRoom_S0",-13.5,-23,21,2,0,4,"M_Inner"],
+  ["InnerRoom_S1",13.5,-23,21,2,0,4,"M_Inner"],
+  ["InnerRoom_E0",23,0,2,48,0,4,"M_Inner"],
+  ["InnerRoom_W0",-23,-13.5,2,21,0,4,"M_Inner"],
+  ["InnerRoom_W1",-23,13.5,2,21,0,4,"M_Inner"],
+  ["InnerRoom_Roof",0,0,48,48,4,4.6,"M_Inner"],
+  ["HighValue_Target",0,0,5.2,5.2,0,2.6,"M_Target"],
+  ["OuterCover0",-183.9109,-22.22,6.3493,5.7034,0,1.8425,"M_Outer"],
+  ["OuterCover1",32.1346,155.3168,7.7361,10.8182,0,1.3944,"M_Outer"],
+  ["OuterCover2",-52.5144,164.9487,4.9297,6.7675,0,1.2408,"M_Outer"],
+  ["OuterCover3",-64.3832,-162.1286,6.9488,10.2082,0,1.2119,"M_Outer"],
+  ["OuterCover4",173.7037,61.8066,7.3723,4.3524,0,1.3145,"M_Outer"],
+  ["OuterCover5",-210.459,55.4232,11.8907,6.182,0,1.0021,"M_Outer"],
+  ["OuterCover6",193.535,-33.2598,4.3124,6.4589,0,1.1221,"M_Outer"],
+  ["OuterCover7",71.8014,-145.5743,5.2344,10.3109,0,1.2021,"M_Outer"],
+  ["OuterCover8",152.2241,45.6148,10.2497,6.0688,0,1.0445,"M_Outer"],
+  ["OuterCover9",184.6017,-97.5175,4.4696,6.1996,0,1.5892,"M_Outer"],
+  ["OuterCover10",189.2685,65.5914,8.4121,5.0833,0,1.8127,"M_Outer"],
+  ["OuterCover11",74.8206,128.5057,4.1024,8.3245,0,1.3959,"M_Outer"],
+  ["OuterCover12",206.5591,-91.7826,8.0298,8.4718,0,1.1931,"M_Outer"],
+  ["OuterCover13",190.9483,-29.9559,6.9414,7.5716,0,1.199,"M_Outer"],
+  ["OuterCover14",115.601,-179.2143,11.0424,9.9833,0,1.2521,"M_Outer"],
+  ["OuterCover15",175.8885,-137.7913,9.1802,6.7955,0,1.3272,"M_Outer"],
+  ["OuterCover16",-57.022,175.6268,11.5627,9.386,0,1.2476,"M_Outer"],
+  ["OuterCover17",-50.9874,-160.0552,10.4672,6.7725,0,1.4967,"M_Outer"],
+  ["OuterCover18",-151.4191,-1.2932,5.7288,8.0153,0,1.3664,"M_Outer"],
+  ["OuterCover19",78.5053,-127.9741,9.7786,9.2914,0,1.4122,"M_Outer"],
+  ["OuterCover20",-151.2249,-46.7051,6.5461,9.9786,0,1.1703,"M_Outer"],
+  ["OuterCover21",-94.1676,-174.1709,4.2458,6.1831,0,1.3786,"M_Outer"],
+  ["OuterCover22",16.4823,158.1307,8.6099,9.18,0,1.5034,"M_Outer"],
+  ["OuterCover23",-144.0269,-129.605,9.0909,8.0898,0,1.1035,"M_Outer"],
+  ["OuterCover24",54.0505,-157.1836,8.5903,7.9841,0,1.4115,"M_Outer"],
+  ["OuterCover25",-196.1184,50.1179,7.4462,11.5999,0,2.0391,"M_Outer"],
+  ["OuterCover26",132.6534,-77.2724,8.099,5.5892,0,1.3669,"M_Outer"],
+  ["OuterCover27",205.2304,-25.7237,6.5193,8.4769,0,1.4064,"M_Outer"],
+  ["OuterCover28",156.4068,-95.3337,6.0828,5.1367,0,1.3303,"M_Outer"],
+  ["OuterCover29",151.7903,-36.1679,7.5908,8.2235,0,1.5891,"M_Outer"],
+  ["OuterCover30",-50.7567,141.8732,10.271,10.4585,0,1.4178,"M_Outer"],
+  ["OuterCover31",-119.6327,-191.4166,11.7512,11.4531,0,1.3032,"M_Outer"],
+  ["OuterCover32",196.1445,-15.853,7.9021,9.6329,0,1.0558,"M_Outer"],
+  ["OuterCover33",-61.8737,-197.1034,6.0691,11.7133,0,1.2516,"M_Outer"],
+  ["OuterCover34",-127.2402,191.344,6.172,7.8244,0,1.2044,"M_Outer"],
+  ["OuterCover35",-51.234,-188.5283,6.9732,9.5073,0,1.4594,"M_Outer"],
+  ["OuterCover36",-152.6308,90.7189,6.6907,7.1164,0,1.188,"M_Outer"],
+  ["OuterCover37",167.7501,8.5493,8.9925,10.7898,0,1.4153,"M_Outer"],
+  ["OuterCover38",148.7382,-82.6788,9.513,7.1971,0,1.1918,"M_Outer"],
+  ["OuterCover39",203.1204,-52.3162,10.1269,10.1655,0,1.5334,"M_Outer"],
+  ["OuterCover40",84.2182,-195.4686,10.9567,5.0972,0,1.4571,"M_Outer"],
+  ["OuterCover41",93.8593,-183.4288,11.6441,6.3409,0,1.1482,"M_Outer"],
+  ["OuterCover42",0.4754,167.3283,4.6404,4.6787,0,1.182,"M_Outer"],
+  ["OuterCover43",-143.4824,69.0371,6.5309,7.3444,0,2.1235,"M_Outer"],
+  ["OuterCover44",74.79,150.5964,5.4091,8.2593,0,1.2256,"M_Outer"],
+  ["OuterCover45",119.2957,90.108,6.3273,11.8162,0,1.5031,"M_Outer"],
+  ["OuterCover46",150.0897,10.5288,9.3024,10.4539,0,1.3831,"M_Outer"],
+  ["OuterCover47",-219.2784,47.3319,10.6996,10.2606,0,1.3583,"M_Outer"],
+  ["OuterCover48",176.329,35.7513,5.5643,5.86,0,1.0957,"M_Outer"],
+  ["OuterCover49",-60.5375,-180.1208,5.2612,6.5572,0,2.0592,"M_Outer"],
+  ["OuterCover50",-76.3645,-142.4374,4.7346,10.6289,0,1.5243,"M_Outer"],
+  ["OuterCover51",206.4541,-77.3573,8.1793,11.819,0,1.9025,"M_Outer"],
+  ["OuterCover52",-200.2835,-29.4195,10.447,6.9814,0,1.1409,"M_Outer"],
+  ["OuterCover53",-155.0836,-48.0643,11.8784,8.8938,0,1.0286,"M_Outer"],
+  ["OuterCover54",-41.6166,181.225,5.3017,8.7898,0,1.157,"M_Outer"],
+  ["OuterCover55",-105.4028,-109.4985,9.3289,6.9538,0,1.5236,"M_Outer"]
+];
+/*MAP_DATA_END*/
+
+const MATCOLOR = {"M_Ground": "#38383d", "M_Outer": "#299e42", "M_Mid": "#e6c224", "M_Inner": "#d12e29", "M_Extract": "#296beb", "M_Target": "#ff850d", "M_Spawn": "#f2f2f2"};
+
+/* 世界尺度：自动跟随地图尺寸（原始 240m 地图 GROUND_HALF=150 → S=1） */
+const GROUND_HALF = MAP.find(r => r[0] === 'Ground')[3] / 2;
+const S = GROUND_HALF / 150;                 // 缩放倍率
+const BOUND = GROUND_HALF - 4;               // 可行走边界
+
+/* ===================== 渲染基础 ===================== */
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;   // 电影感色调
+renderer.toneMappingExposure = 1.14;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = true;       // 动态场景：阴影每帧更新（人机/玩家要投移动影子）
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+/* 天空盒：沙尘暴 / 阴天暗调（程序化 equirect，替代原先明亮的蓝天 HDRI） */
+function makeSkyTexture(){
+  const W = 256, H = 512;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0.00, '#3a3b3d');   // 天顶：阴云压城
+  grd.addColorStop(0.24, '#565860');
+  grd.addColorStop(0.42, '#8b8b8c');
+  grd.addColorStop(0.50, '#b3a794');
+  grd.addColorStop(0.545, '#d0b992');  // 地平线：透出的尘光
+  grd.addColorStop(0.60, '#7d7669');
+  grd.addColorStop(1.00, '#3a3630');   // 地平线以下
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  // 沙尘横向条带（让天空不那么"干净"，有颗粒/扬尘感）
+  for (let i = 0; i < 90; i++){
+    const y = H * 0.30 + Math.random() * H * 0.34;
+    const h = 1 + Math.random() * 7;
+    const a = 0.03 + Math.random() * 0.07;
+    g.fillStyle = (Math.random() < 0.5 ? 'rgba(214,190,150,' : 'rgba(38,32,26,') + a + ')';
+    g.fillRect(0, y, W, h);
+  }
+  // 压暗的天顶云翳
+  for (let i = 0; i < 34; i++){
+    const x = Math.random() * W, y = Math.random() * H * 0.34, r = 18 + Math.random() * 60;
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, 'rgba(20,18,16,0.16)');
+    rg.addColorStop(1, 'rgba(20,18,16,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const SKY_TEX = makeSkyTexture();
+scene.background = SKY_TEX;
+/* 由天空贴图烘一张 PMREM 环境光：省掉 1MB HDRI 加载，同时把整体光调成沙尘暗调 */
+function buildSkyEnv(){
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const rt = pmrem.fromEquirectangular(SKY_TEX);
+    scene.environment = rt.texture;
+    pmrem.dispose();
+  } catch (e){ console.warn('[env] PMREM 生成失败，跳过环境光', e); }
+}
+buildSkyEnv();
+scene.fog = new THREE.Fog(0x9b9384, 70 * S, 620 * S);   // 沙尘雾：中近景就开始压灰，远处化进尘幕里
+
+const camera = new THREE.PerspectiveCamera(76, window.innerWidth/window.innerHeight, 0.08, 6000 * S);
+const BASE_FOV = 76, RUN_FOV = 88;          // 疾跑时轻微拉大 FOV，强化速度感
+camera.rotation.order = 'YXZ';              // 让 camera.rotation.y 始终是纯偏航角
+scene.add(camera);                          // ⚠ 第一人称视图模型挂在 camera 下，必须把 camera 加进场景才会被渲染
+
+// 环境光：沙尘天 → 天光偏冷灰、地面反光偏土黄，整体压暗，保留阴影层次
+scene.add(new THREE.HemisphereLight(0xa9b2ba, 0x4b453c, 0.55));
+scene.add(new THREE.AmbientLight(0x737068, 0.14));
+const sun = new THREE.DirectionalLight(0xffd6aa, 2.75);         // 尘幕里的落日：偏橙、偏弱
+const SUN_OFF = new THREE.Vector3(180 * S, 260 * S, 120 * S);   // 光源相对玩家的固定偏移
+sun.position.copy(SUN_OFF);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+// 阴影相机只覆盖玩家周边 ±36m：范围越大每 texel 越粗（±480m 时 0.47m/texel，人物投影会直接糊没；
+// ±36m 配 2048 图 = 3.5cm/texel，人物投影清晰，且足够覆盖视野内的敌人）
+Object.assign(sun.shadow.camera, { left:-36, right:36, top:36, bottom:-36, near:1, far:900 * S });
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.03;
+scene.add(sun);
+scene.add(sun.target);                                          // 让阴影相机跟着玩家走，近处才有高精度投影
+
+// 远景地面：把地图边缘外的地面铺满，让天际线连续、不生硬
+const farGround = new THREE.Mesh(
+  new THREE.PlaneGeometry(16000, 16000),
+  new THREE.MeshStandardMaterial({ color:0x4e463c, roughness:1.0, metalness:0.0 })
+);
+farGround.rotation.x = -Math.PI / 2;
+farGround.position.y = -0.3;
+scene.add(farGround);
+
+// 正确的偏航角：PointerLockControls 直接写 camera.quaternion，
+// 必须用 YXZ 欧拉反解，否则 rotation.y 会被折叠到 [-90°,90°]，导致移动方向错乱。
+const _yawEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+function currentYaw(){
+  _yawEuler.setFromQuaternion(camera.quaternion, 'YXZ');
+  return _yawEuler.y;
+}
+
+/* ===================== HDRI 环境光 + PBR 贴图 ===================== */
+const TEXL = new THREE.TextureLoader();
+const PBR = {};                                   // asphalt / container / concrete
+
+// 环境光已改为「程序化沙尘天空 + PMREM 烘环境」（见上方 buildSkyEnv），
+// 不再加载 assets/sky.hdr：省一次 1MB 网络请求，也让整体色调可控。
+function loadHDRI(done){ done(); }
+
+const PBR_DEF = {
+  asphalt:   { rep: [120, 120], metal: 0.0 },
+  container: { rep: [1.4, 1.4], metal: 0.35 },
+  concrete:  { rep: [1.2, 1.2], metal: 0.0 }
+};
+function loadPBR(kind, cb){
+  const base = 'assets/' + kind;
+  const out = {};
+  let left = 3;
+  const grab = (suffix, key, srgb) => TEXL.load(base + suffix, (t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(PBR_DEF[kind].rep[0], PBR_DEF[kind].rep[1]);
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    out[key] = t;
+    if (--left === 0) cb(out);
+  }, undefined, () => { if (--left === 0) cb(out); });
+  grab('_diff.jpg', 'map', true);
+  grab('_nor.jpg', 'normalMap', false);
+  grab('_rough.jpg', 'roughnessMap', false);
+}
+function loadPBRTextures(done){
+  const kinds = Object.keys(PBR_DEF);
+  let left = kinds.length;
+  for (const kind of kinds){
+    loadPBR(kind, (set) => {
+      // 集装箱改用程序化钢面（瓦楞+锈+弹孔+钢印）；混凝土用照片贴图叠加战损
+      const skin = (kind === 'concrete' && set.map) ? makeSkin(set.map, kind) : null;
+      const cMap = (kind === 'container') ? makeContainerTexture() : null;
+      PBR[kind] = new THREE.MeshStandardMaterial({
+        map: cMap || skin || set.map || null,
+        normalMap: (kind === 'container') ? null : (set.normalMap || null),
+        roughnessMap: (kind === 'container') ? null : (set.roughnessMap || null),
+        color: 0xffffff, roughness: 1.0, metalness: PBR_DEF[kind].metal
+      });
+      if (kind === 'container'){ cMap.repeat.set(1, 1); PBR[kind].roughness = 0.84; PBR[kind].metalness = 0.28; }
+      if (kind === 'container'){                                      // 锈蚀钢：更暗更粗糙，别反光成"新柜子"
+        PBR[kind].metalness = 0.42; PBR[kind].color = new THREE.Color(0xcfc6b4);
+      }
+      if (kind === 'concrete'){ PBR[kind].color = new THREE.Color(0xc3bcb0); }
+      if (kind === 'asphalt'){ PBR[kind].color = new THREE.Color(0xdcd8d0); }
+      if (--left === 0) done();
+    });
+  }
+}
+
+// 先载 HDRI + 贴图，再建地图（保证模型一出现就是带贴图的）
+function bootScene(){
+  loadHDRI(() => loadPBRTextures(() => {
+    buildMap();
+    makeProps();
+    makeRuins();                 // 废轮胎 / 沙袋 / 破木箱 / 倒电线杆 / 瓦砾 / 红区封锁线
+    makeShellPool();             // 弹壳对象池
+    loadCharacterModel();
+    loadGunModel();
+  }));
+}
+
+/* ===================== 碰撞体（全部来自 MAP，先建好） ===================== */
+const COL = MAP.map(r => {
+  const [name, cx, cz, sx, sz, y0, y1, mat] = r;
+  return { x0:cx - sx/2, x1:cx + sx/2, z0:cz - sz/2, z1:cz + sz/2, y0, y1 };
+});
+
+const P = { r:0.4, h:1.75, eye:1.62, walk:5.0, run:9.0, jump:7.2, g:18.0, step:0.9 };
+let pos = new THREE.Vector3();
+let vy = 0, onGround = true;
+let gameStarted = false;           // 进入游戏后即可移动（不再依赖指针锁，避免"按键没反应"）
+
+// 出生点 / 撤离点 / 边界：全部从地图数据推导，缩放时自动跟随
+const padOf = (n) => { const r = MAP.find(x => x[0] === n); return { x:r[1], z:r[2], sx:r[3], sz:r[4] }; };
+const _sp = padOf('Spawn_Pad');
+const SPAWN = { x: _sp.x, z: _sp.z + _sp.sz / 3 };        // 出生点标记柱正北，避免卡柱
+const _ap = padOf('ExtractA_Pad'), _bp = padOf('ExtractB_Pad');
+const EXA = { x: _ap.x, z: _ap.z, r: _ap.sx * 0.75 };
+const EXB = { x: _bp.x, z: _bp.z, r: _bp.sx * 0.75 };
+
+function overlapsXZ(px, pz, b){
+  return (px - P.r) < b.x1 && (px + P.r) > b.x0 && (pz - P.r) < b.z1 && (pz + P.r) > b.z0;
+}
+// 目标点是否被"墙"阻挡：顶面高于可跨越高度、且底面低于头顶
+function blocked(px, pz, py){
+  for (let i = 0; i < COL.length; i++){
+    const b = COL[i];
+    if (b.y1 <= py + P.step) continue;    // 可踩上去 / 越过去（低掩体需跳）
+    if (b.y0 >= py + P.h) continue;       // 在头顶之上
+    if (overlapsXZ(px, pz, b)) return true;
+  }
+  // 其他玩家的方块也是实心的，不能穿过去（但如果已经被挤进圈里，就放行好让自己走出来）
+  if (py < 1.8){
+    const R = 1.15;
+    for (const r of remotes.values()){
+      if (r.dead) continue;
+      const rx = r.mesh.position.x, rz = r.mesh.position.z;
+      const nd = Math.hypot(px - rx, pz - rz);
+      if (nd >= R) continue;                                  // 新位置没进圈
+      if (Math.hypot(pos.x - rx, pos.z - rz) < R) continue;   // 已经重叠 → 允许移动
+      return true;
+    }
+  }
+  return false;
+}
+// 脚下支撑面高度（含 pad / 已踩上的低掩体）
+function supportAt(px, pz, py){
+  let s = 0;
+  for (let i = 0; i < COL.length; i++){
+    const b = COL[i];
+    if (b.y1 <= py + P.step + 0.02 && overlapsXZ(px, pz, b)) s = Math.max(s, b.y1);
+  }
+  return s;
+}
+
+/* ===================== 场景构建 / 材质 ===================== */
+const matCache = {};
+const frac = (x) => x - Math.floor(x);
+
+// 每种材质键的观感（颜色 / 描边 / 发光 / 轻微色差）
+const STYLE = {
+  M_Outer:   { color:'#3f6b45', vary:true },              // 外圈低掩体：军事绿
+  M_Mid:     { color:'#c0951f', vary:true },              // 中圈建筑：集装箱（贴图自带板缝，去掉卡通描边）
+  M_Inner:   { color:'#b3402f', vary:true },              // 内圈红房
+  M_Extract: { color:'#2f7bf0', emissive:'#0f3576' },     // 撤离点微发光
+  M_Target:  { color:'#ff8a12', emissive:'#5a2d00' },
+  M_Spawn:   { color:'#e8ecef' }
+};
+
+/* 程序化「战损皮肤」：在真实 PBR 贴图上叠加锈迹 / 裂缝 / 弹孔，生成新贴图。
+   用固定种子 → 所有客户端看到的战损完全一致。 */
+function seededRand(seed){
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+function makeSkin(baseTex, kind){
+  const img = baseTex && baseTex.image;
+  if (!img || !img.width) return baseTex;
+  const S = 512;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, S, S);
+  if (kind === 'container'){
+    g.globalCompositeOperation = 'saturation';      // 降饱和：原贴图偏翠绿，压成旧钢板的灰绿
+    g.globalAlpha = 0.6;
+    g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  }
+  const rnd = seededRand(kind === 'container' ? 90210 : 41771);
+
+  if (kind === 'container'){
+    for (let i = 0; i < 150; i++){                      // ① 锈斑：成片褐锈（战损感主要靠它）
+      const x = rnd() * S, y = rnd() * S, r = 6 + rnd() * 52, a = 0.14 + rnd() * 0.42;
+      const rg = g.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, 'rgba(122,62,24,' + a + ')');
+      rg.addColorStop(0.6, 'rgba(96,52,24,' + (a * 0.5) + ')');
+      rg.addColorStop(1, 'rgba(80,45,20,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    }
+    for (let i = 0; i < 40; i++){                       // ② 锈水竖条
+      const x = rnd() * S, y = rnd() * S * 0.8, h = 30 + rnd() * 150, w = 1.5 + rnd() * 4;
+      const lg = g.createLinearGradient(x, y, x, y + h);
+      lg.addColorStop(0, 'rgba(112,58,22,0.34)');
+      lg.addColorStop(1, 'rgba(112,58,22,0)');
+      g.fillStyle = lg; g.fillRect(x, y, w, h);
+    }
+    g.lineWidth = 1;
+    for (let i = 0; i < 60; i++){                       // ③ 划痕 / 掉漆
+      g.strokeStyle = 'rgba(' + (rnd() < 0.5 ? '212,210,204,' : '58,53,48,') + (0.06 + rnd() * 0.14) + ')';
+      const x = rnd() * S, y = rnd() * S, l = 10 + rnd() * 90, a = (rnd() - 0.5) * 0.6;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+    // ④ 集装箱门把手横杆压痕（只做一点点，增加信息量）
+    g.fillStyle = 'rgba(30,28,26,0.10)';
+    for (let i = 0; i < 3; i++) g.fillRect(0, 120 + i * 122, S, 3);
+  } else {
+    for (let i = 0; i < 46; i++){                       // 混凝土：污渍
+      const x = rnd() * S, y = rnd() * S, r = 12 + rnd() * 70, a = 0.06 + rnd() * 0.18;
+      const rg = g.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, 'rgba(56,52,46,' + a + ')');
+      rg.addColorStop(1, 'rgba(56,52,46,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    }
+    g.lineWidth = 1.4;
+    for (let i = 0; i < 26; i++){                       // 裂缝
+      g.strokeStyle = 'rgba(30,28,25,' + (0.16 + rnd() * 0.30) + ')';
+      let x = rnd() * S, y = rnd() * S;
+      g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 5; k++){ x += (rnd() - 0.5) * 70; y += (rnd() - 0.5) * 70; g.lineTo(x, y); }
+      g.stroke();
+    }
+    for (let i = 0; i < 40; i++){                       // 剥落：露出浅色骨料
+      const x = rnd() * S, y = rnd() * S, r = 4 + rnd() * 18;
+      g.fillStyle = 'rgba(188,182,170,' + (0.05 + rnd() * 0.12) + ')';
+      g.beginPath(); g.ellipse(x, y, r, r * (0.5 + rnd()), rnd() * 3, 0, 7); g.fill();
+    }
+  }
+  // ⑤ 弹孔：暗芯 + 崩边亮环 + 尘晕（两种材质都加）
+  const holes = (kind === 'container') ? 15 : 22;
+  for (let i = 0; i < holes; i++){
+    const x = rnd() * S, y = rnd() * S, r = 2.2 + rnd() * 4.6;
+    g.fillStyle = 'rgba(12,11,9,0.92)';
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(228,224,214,0.30)'; g.lineWidth = 1.2;
+    g.beginPath(); g.arc(x, y, r + 1.6, 0, 7); g.stroke();
+    const rg2 = g.createRadialGradient(x, y, r, x, y, r + 12);
+    rg2.addColorStop(0, 'rgba(28,24,20,0.22)');
+    rg2.addColorStop(1, 'rgba(28,24,20,0)');
+    g.fillStyle = rg2; g.beginPath(); g.arc(x, y, r + 12, 0, 7); g.fill();
+  }
+  // ⑥ 浮尘：整面压一层土黄，去掉"塑料新柜子"的干净感
+  const dg = g.createLinearGradient(0, 0, 0, S);
+  dg.addColorStop(0, 'rgba(150,136,108,0.10)');
+  dg.addColorStop(1, 'rgba(118,104,82,0.26)');
+  g.fillStyle = dg; g.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.copy(baseTex.repeat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = baseTex.anisotropy || 4;
+  return t;
+}
+
+/* 程序化集装箱钢面：瓦楞 + 板缝 + 锈蚀 + 弹孔 + 编号钢印（3.2m 一个循环） */
+function makeContainerTexture(){
+  const S = 512;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rnd = seededRand(31415);
+  // ① 旧钢板底色（灰绿→脏黄褐的过渡）
+  const base = g.createLinearGradient(0, 0, 0, S);
+  base.addColorStop(0, '#6a6d60');
+  base.addColorStop(0.55, '#5d6053');
+  base.addColorStop(1, '#4e5147');
+  g.fillStyle = base; g.fillRect(0, 0, S, S);
+  // ② 竖向瓦楞：32px 一组明暗，制造金属波纹
+  for (let x = 0; x < S; x += 32){
+    const lg = g.createLinearGradient(x, 0, x + 32, 0);
+    lg.addColorStop(0.00, 'rgba(0,0,0,0.34)');
+    lg.addColorStop(0.42, 'rgba(255,255,255,0.11)');
+    lg.addColorStop(0.60, 'rgba(255,255,255,0.05)');
+    lg.addColorStop(1.00, 'rgba(0,0,0,0.26)');
+    g.fillStyle = lg; g.fillRect(x, 0, 32, S);
+  }
+  // ③ 横向板缝：只留两条很淡的接缝，避免读成'砖墙'
+  for (let y = 0; y < S; y += 256){
+    g.fillStyle = 'rgba(24,24,22,0.22)'; g.fillRect(0, y, S, 2);
+    g.fillStyle = 'rgba(226,226,216,0.07)'; g.fillRect(0, y + 2, S, 2);
+  }
+  // ④ 锈斑 / 锈水（从上往下淌）
+  for (let i = 0; i < 80; i++){
+    const x = rnd() * S, y = rnd() * S, r = 6 + rnd() * 44, a = 0.08 + rnd() * 0.26;
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, 'rgba(96,60,36,' + a + ')');
+    rg.addColorStop(0.65, 'rgba(80,52,32,' + (a * 0.55) + ')');
+    rg.addColorStop(1, 'rgba(70,48,30,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 46; i++){
+    const x = rnd() * S, y = rnd() * S * 0.75, h = 34 + rnd() * 170, w = 1.5 + rnd() * 4.5;
+    const lg = g.createLinearGradient(x, y, x, y + h);
+    lg.addColorStop(0, 'rgba(110,56,20,0.40)');
+    lg.addColorStop(1, 'rgba(110,56,20,0)');
+    g.fillStyle = lg; g.fillRect(x, y, w, h);
+  }
+  // ⑤ 划痕 / 掉漆
+  g.lineWidth = 1;
+  for (let i = 0; i < 70; i++){
+    g.strokeStyle = 'rgba(' + (rnd() < 0.5 ? '206,204,196,' : '46,44,40,') + (0.06 + rnd() * 0.16) + ')';
+    const x = rnd() * S, y = rnd() * S, l = 12 + rnd() * 110, ang = (rnd() - 0.5) * 0.7;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * l, y + Math.sin(ang) * l); g.stroke();
+  }
+  // ⑥ 弹孔
+  for (let i = 0; i < 14; i++){
+    const x = rnd() * S, y = rnd() * S, r = 2.4 + rnd() * 4.4;
+    g.fillStyle = 'rgba(10,9,8,0.94)'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(226,222,210,0.34)'; g.lineWidth = 1.2;
+    g.beginPath(); g.arc(x, y, r + 1.7, 0, 7); g.stroke();
+    const rg = g.createRadialGradient(x, y, r, x, y, r + 13);
+    rg.addColorStop(0, 'rgba(26,22,18,0.24)'); rg.addColorStop(1, 'rgba(26,22,18,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(x, y, r + 13, 0, 7); g.fill();
+  }
+  // ⑦ 编号钢印
+  g.save();
+  g.globalAlpha = 0.5;
+  g.fillStyle = '#d8d4c6';
+  g.font = 'bold 26px monospace';
+  g.fillText('MIL-C 4071', 34, 74);
+  g.font = 'bold 17px monospace';
+  g.fillText('MAX GROSS 30,480 KG', 34, 100);
+  g.globalAlpha = 0.32;
+  g.font = 'bold 40px monospace';
+  g.fillText('K-9 2204', 300, 420);
+  g.restore();
+  // ⑧ 浮尘
+  const dust = g.createLinearGradient(0, 0, 0, S);
+  dust.addColorStop(0, 'rgba(158,144,116,0.10)');
+  dust.addColorStop(1, 'rgba(120,106,84,0.30)');
+  g.fillStyle = dust; g.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}
+
+let PANEL_TEX = null;
+function panelTex(){
+  if (!PANEL_TEX){ PANEL_TEX = makePanelTexture(); PANEL_TEX.repeat.set(1.6, 1.6); }
+  return PANEL_TEX;
+}
+
+/* 集装箱配色变体：真实货场里集装箱颜色是杂的，统一一个色会像纸箱 */
+const CONT_TINTS = [0xc0b092, 0x9aa894, 0xa8876b, 0x8f9dab, 0x93a08a];
+function containerMatFor(cx, cz){
+  if (!PBR.container) return null;
+  const n = Math.floor(frac(Math.sin(cx * 12.9898 + cz * 78.233) * 43758.5453) * CONT_TINTS.length) % CONT_TINTS.length;
+  const key = 'cont' + n;
+  if (matCache[key]) return matCache[key];
+  const m = PBR.container.clone();
+  m.color = new THREE.Color(CONT_TINTS[n]);
+  matCache[key] = m;
+  return m;
+}
+function materialFor(matKey, cx, cz){
+  const st = STYLE[matKey] || { color:'#8a8a8a' };
+  // 真实贴图：中圈=集装箱钢面，内圈(辐射废墟)/外圈掩体=混凝土
+  if (matKey === 'M_Mid' && cx !== undefined){ const cm = containerMatFor(cx, cz); if (cm) return cm; }
+  const pbr = ((matKey === 'M_Inner' || matKey === 'M_Outer') ? PBR.concrete : null);
+  const col = pbr ? new THREE.Color(0xffffff) : new THREE.Color(st.color);
+  if (st.vary && !pbr && cx !== undefined){        // 有贴图就不做色差，避免脏
+    const n = frac(Math.sin(cx * 12.9898 + cz * 78.233) * 43758.5453);
+    col.offsetHSL(0, 0, (n - 0.5) * 0.10);
+  }
+  const key = (pbr ? 'pbr|' : '#') + col.getHexString() + '|' + (st.emissive || '');
+  if (matCache[key]) return matCache[key];
+  const opt = { color: col, roughness: 0.95, metalness: 0.0 };
+  if (pbr){
+    opt.map = pbr.map; opt.normalMap = pbr.normalMap;
+    opt.roughnessMap = pbr.roughnessMap; opt.metalness = pbr.metalness;
+  } else if (matKey === 'M_Mid' || matKey === 'M_Inner'){
+    opt.map = panelTex();
+  }
+  if (st.emissive){ opt.emissive = new THREE.Color(st.emissive); opt.emissiveIntensity = 0.7; }
+  const m = new THREE.MeshStandardMaterial(opt);
+  matCache[key] = m;
+  return m;
+}
+
+/* 程序化贴图：柏油/水泥地面（带裂纹 + 网格）、货柜/混凝土墙板、铁锈金属、沙袋 */
+function noiseInto(g, S, n, alpha, size){
+  for (let i = 0; i < n; i++){
+    g.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '255,255,255,' : '0,0,0,') + alpha + ')';
+    g.fillRect(Math.random() * S, Math.random() * S, size, size);
+  }
+}
+function makeGridTexture(){
+  const S = 512;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3c4149'; g.fillRect(0, 0, S, S);
+  noiseInto(g, S, 2600, 0.05, 2);                       // 砂石颗粒
+  noiseInto(g, S, 700, 0.06, 5);                        // 大颗粒
+  g.strokeStyle = 'rgba(20,22,26,0.5)'; g.lineWidth = 2; // 裂纹
+  for (let i = 0; i < 14; i++){
+    g.beginPath();
+    let x = Math.random() * S, y = Math.random() * S;
+    g.moveTo(x, y);
+    for (let k = 0; k < 4; k++){ x += (Math.random() - 0.5) * 90; y += (Math.random() - 0.5) * 90; g.lineTo(x, y); }
+    g.stroke();
+  }
+  g.strokeStyle = 'rgba(170,185,205,0.30)'; g.lineWidth = 3;   // 主格线
+  g.strokeRect(0, 0, S, S);
+  g.strokeStyle = 'rgba(170,185,205,0.12)'; g.lineWidth = 1;   // 次格线
+  g.beginPath(); g.moveTo(S/2,0); g.lineTo(S/2,S); g.moveTo(0,S/2); g.lineTo(S,S/2); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}
+function makePanelTexture(){
+  const S = 512;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#9a9a95'; g.fillRect(0, 0, S, S);
+  noiseInto(g, S, 3000, 0.045, 3);
+  for (let i = 0; i < 26; i++){                          // 锈迹/水渍
+    const x = Math.random() * S, y = Math.random() * S, r = 10 + Math.random() * 60;
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, 'rgba(95,70,45,0.30)');
+    grd.addColorStop(1, 'rgba(95,70,45,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  g.strokeStyle = 'rgba(40,40,40,0.45)'; g.lineWidth = 4;   // 板缝
+  for (let i = 0; i <= 4; i++){
+    g.beginPath(); g.moveTo(0, i * S / 4); g.lineTo(S, i * S / 4); g.stroke();
+  }
+  g.strokeStyle = 'rgba(40,40,40,0.28)'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(S/2, 0); g.lineTo(S/2, S); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}
+const TEX_GROUND = null;   // 占位（地贴在 addGround 里生成）
+
+function addGround(){
+  const span = GROUND_HALF * 2;
+  // 真实柏油 PBR 贴图（异步加载完成后才有；没加载到就退回程序化网格）
+  const mat = PBR.asphalt || new THREE.MeshStandardMaterial({ map: makeGridTexture(), roughness: 0.98, metalness: 0.0 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span, span), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0;
+  mesh.receiveShadow = true;
+  mesh.name = 'MAP_Ground';
+  scene.add(mesh);
+}
+
+/* 深色描边（货柜/混凝土板缝感），基于几何真实边 */
+const EDGE_MAT = new THREE.LineBasicMaterial({ color:0x1b1f26, transparent:true, opacity:0.55 });
+const edgeGeoCache = new Map();
+function edgeLines(geo, pos){
+  let eg = edgeGeoCache.get(geo);
+  if (!eg){ eg = new THREE.EdgesGeometry(geo, 18); edgeGeoCache.set(geo, eg); }
+  const line = new THREE.LineSegments(eg, EDGE_MAT);
+  if (pos) line.position.copy(pos);
+  line.renderOrder = 1;
+  return line;
+}
+
+const mapSolids = [];          // 参与子弹射线检测的地图实体
+function buildFromBoxes(){
+  addGround();
+  const g = new THREE.Group(); g.name = 'MAP_boxes';
+  for (const r of MAP){
+    const [name, cx, cz, sx, sz, y0, y1, mat] = r;
+    if (name === 'Ground') continue;                    // 地面已用网格平面
+    const h = y1 - y0;
+    if (h <= 0) continue;
+    const geo = new THREE.BoxGeometry(sx, h, sz);
+    if (mat === 'M_Mid' || mat === 'M_Inner' || mat === 'M_Outer'){
+      // 按尺寸缩放 UV：3.2m 一个贴图循环，大墙面不会被拉成糊片
+      const us = Math.max(1, Math.round(Math.max(sx, sz) / 3.2));
+      const vs = Math.max(1, Math.round(h / 3.2));
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * us, uv.getY(i) * vs);
+      uv.needsUpdate = true;
+    }
+    const pos = new THREE.Vector3(cx, (y0 + y1)/2, cz);
+    const mesh = new THREE.Mesh(geo, materialFor(mat, cx, cz));
+    mesh.position.copy(pos);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    g.add(mesh);
+    mapSolids.push(mesh);
+    if ((STYLE[mat] || {}).edges) g.add(edgeLines(geo, pos));
+  }
+scene.add(g);
+}
+
+// 渲染统一走"同源盒体"路径（几何与 map.obj 完全一致），保证材质/描边一致可控；同时确认 map.obj 可读
+async function buildMap(){
+  const srcEl = document.getElementById('src');
+  buildFromBoxes();
+  let label = '地图几何：内联数据（与 map.obj 一致）';
+  try {
+    const res = await fetch('map.obj', { cache:'no-cache' });
+    if (res.ok){ await res.text(); label = '地图几何：与 map.obj 同源 ✓'; }
+  } catch (e) {}
+  if (!netReady) srcEl.textContent = label;
+  renderer.shadowMap.needsUpdate = true;   // 地图就位后烘焙一次阴影
+}
+
+/* ===================== 控制 ===================== */
+const controls = new PointerLockControls(camera, renderer.domElement);
+const overlay = document.getElementById('overlay');
+overlay.addEventListener('click', () => controls.lock());
+controls.addEventListener('lock', () => {
+  overlay.style.display = 'none';
+  gameStarted = true;
+  trigger = false;                                     // 进入游戏时清空开火状态
+  resumeAudio();
+  if (!timer.started) timer.started = true;
+  timer.lastT = performance.now();
+});
+controls.addEventListener('unlock', () => {
+  const inHall = !raidActive || el.hall.classList.contains('show');
+  overlay.style.display = (settled || inHall) ? 'none' : 'flex';
+  showBoard(false);
+  trigger = false;                                     // 解锁后停止开火，避免"卡着扳机"
+  if (timer.lastT){ timer.acc += performance.now() - timer.lastT; timer.lastT = null; }
+});
+
+/* ===================== 健壮的键盘输入 ===================== */
+const keys = { w:false, a:false, s:false, d:false, shift:false };
+const codeMap = { KeyW:'w', KeyA:'a', KeyS:'s', KeyD:'d',
+                  ArrowUp:'w', ArrowLeft:'a', ArrowDown:'s', ArrowRight:'d',
+                  ShiftLeft:'shift', ShiftRight:'shift' };
+// 这些物理键要吃掉默认行为，避免被输入法/浏览器吞掉
+const GAME_CODES = { KeyW:1, KeyA:1, KeyS:1, KeyD:1, ArrowUp:1, ArrowLeft:1, ArrowDown:1, ArrowRight:1,
+                     Space:1, ShiftLeft:1, ShiftRight:1, KeyE:1, KeyR:1, KeyF:1, Tab:1 };
+// e.code 缺失时的兜底（按 e.key 反查）
+const KEY2CODE = { w:'KeyW', a:'KeyA', s:'KeyS', d:'KeyD', W:'KeyW', A:'KeyA', S:'KeyS', D:'KeyD',
+                   ' ':'Space', Shift:'ShiftLeft', e:'KeyE', E:'KeyE', r:'KeyR', R:'KeyR',
+                   ArrowUp:'ArrowUp', ArrowLeft:'ArrowLeft', ArrowDown:'ArrowDown', ArrowRight:'ArrowRight' };
+const resolveCode = (e) => e.code || KEY2CODE[e.key] || '';
+
+function onKeyDown(e){
+  if (e.isComposing) return;                      // 输入法组词中：忽略，避免误触/干扰
+  const code = resolveCode(e);                    // 用 e.code，与大小写/输入法/键盘布局无关
+  if (!code) return;
+  if (GAME_CODES[code]) e.preventDefault();       // 不让输入法 / 浏览器把这颗键吃掉
+  if (code === 'Space'){ gameStarted = true; if (onGround && !settled){ vy = P.jump; onGround = false; } return; }
+  if (code === 'KeyR'){ resetRun(); return; }
+  if (code === 'KeyE'){ resumeAudio(); tryPickup(); return; }
+  if (code === 'KeyF'){ startReload(); return; }
+  if (code === 'Tab'){ showBoard(true); return; }          // 按住 Tab 看计分板
+  const k = codeMap[code];
+  if (k){ keys[k] = true; gameStarted = true; resumeAudio(); }
+}
+function onKeyUp(e){
+  const code = resolveCode(e);
+  if (code === 'Tab'){ showBoard(false); return; }
+  const k = codeMap[code];                        // keyup 不做 isComposing 判断，避免"卡键"
+  if (k) keys[k] = false;
+}
+window.addEventListener('keydown', onKeyDown, true);   // capture=true：确保不被其他监听器拦截
+window.addEventListener('keyup', onKeyUp, true);
+function clearKeys(){ keys.w = keys.a = keys.s = keys.d = keys.shift = false; }
+window.addEventListener('blur', clearKeys);            // 失焦 / 切后台清空按键，防卡键
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearKeys(); });
+window.addEventListener('contextmenu', () => resumeAudio());
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ===================== 计时 / 物资 / 撤离 ===================== */
+const timer = { started:false, acc:0, lastT:null };
+let carried = 0;                       // 背包价值
+let settled = false;                   // 是否已撤离结算
+const EXTRACT_HOLD = { A:3, B:5 };     // A 停留 3s、B 停留 5s
+const zones = { A:{ enter:null, done:false }, B:{ enter:null, done:false } };
+
+const el = {
+  t: document.getElementById('t'),
+  val: document.getElementById('val'),
+  banked: document.getElementById('banked'),
+  hp: document.getElementById('hp'),
+  hpfill: document.getElementById('hpfill'),
+  ta: document.getElementById('ta'),
+  tb: document.getElementById('tb'),
+  prompt: document.getElementById('prompt'),
+  extract: document.getElementById('extract'),
+  damage: document.getElementById('damage'),
+  rad: document.getElementById('rad'),
+  result: document.getElementById('result'),
+  crosshair: document.getElementById('crosshair'),
+  muzzle: document.getElementById('muzzle'),
+  ammo: document.getElementById('ammo'),
+  ammoMag: document.getElementById('ammoMag'),
+  reloadFill: document.getElementById('reloadFill'),
+  board: document.getElementById('board'),
+  boardBody: document.getElementById('boardBody'),
+  feed: document.getElementById('feed'),
+  death: document.getElementById('death'),
+  deathSec: document.getElementById('deathSec'),
+  deathBy: document.getElementById('deathBy'),
+  armor: document.getElementById('armor'),
+  armorfill: document.getElementById('armorfill'),
+  weapon: document.getElementById('weapon'),
+  money: document.getElementById('money'),
+  hall: document.getElementById('hall'),
+  hallMoney: document.getElementById('hallMoney'),
+  presetList: document.getElementById('presetList'),
+  enterBtn: document.getElementById('enterBtn'),
+  hallNote: document.getElementById('hallNote'),
+  wipeBtn: document.getElementById('wipeBtn')
+};
+const resultCard = document.querySelector('#result .card');
+const resultBig  = document.querySelector('#result .big');
+const resultSub  = document.querySelector('#result .sub');
+const resultZone = document.querySelector('#result .zone');
+
+/* ===================== 音效（Web Audio，无需素材） ===================== */
+let AC = null;
+function audioCtx(){
+  if (!AC){ try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } }
+  return AC;
+}
+function resumeAudio(){ const ac = audioCtx(); if (ac && ac.state === 'suspended') ac.resume(); }
+function tone(freq, dur, type, gain, at){
+  const ac = audioCtx(); if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type || 'sine'; o.frequency.value = freq;
+  o.connect(g); g.connect(ac.destination);
+  const t0 = ac.currentTime + (at || 0);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(gain == null ? 0.15 : gain, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.start(t0); o.stop(t0 + dur + 0.03);
+}
+function sfxPickup(){ tone(920, 0.09, 'sine', 0.16); tone(1380, 0.12, 'sine', 0.12, 0.07); }   // 叮
+function sfxExtract(){ tone(620, 0.12, 'square', 0.11, 0); tone(880, 0.12, 'square', 0.11, 0.16); tone(1180, 0.22, 'square', 0.11, 0.32); }  // 嘟嘟
+function sfxDefeat(){ tone(330, 0.30, 'sawtooth', 0.13, 0); tone(200, 0.55, 'sawtooth', 0.13, 0.22); }
+function sfxHit(){                                                                              // 砰
+  const ac = audioCtx(); if (!ac) return;
+  const dur = 0.14, sr = ac.sampleRate;
+  const buf = ac.createBuffer(1, Math.floor(sr * dur), sr);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++){ const k = 1 - i / d.length; d[i] = (Math.random() * 2 - 1) * k * k; }
+  const src = ac.createBufferSource(); src.buffer = buf;
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 800;
+  const g = ac.createGain(); g.gain.value = 0.3;
+  src.connect(lp); lp.connect(g); g.connect(ac.destination); src.start();
+}
+function sfxShot(){                                                                            // 枪声
+  const ac = audioCtx(); if (!ac) return;
+  const dur = 0.11, sr = ac.sampleRate;
+  const buf = ac.createBuffer(1, Math.floor(sr * dur), sr);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++){ const k = Math.pow(1 - i / d.length, 3); d[i] = (Math.random() * 2 - 1) * k; }
+  const src = ac.createBufferSource(); src.buffer = buf;
+  const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 0.7;
+  const g = ac.createGain(); g.gain.value = 0.3;
+  src.connect(bp); bp.connect(g); g.connect(ac.destination); src.start();
+  tone(170, 0.07, 'square', 0.09);
+}
+function sfxReload(){ tone(300, 0.05, 'square', 0.10, 0); tone(220, 0.06, 'square', 0.10, 0.18); }  // 换弹
+function sfxKill(){ tone(880, 0.08, 'triangle', 0.14, 0); tone(1320, 0.14, 'triangle', 0.12, 0.07); } // 击杀
+function sfxHeartbeat(){                                                                        // 低频心跳
+  tone(72, 0.16, 'sine', 0.26, 0);
+  tone(54, 0.26, 'sine', 0.22, 0.17);
+}
+function sfxHeal(){ tone(520, 0.12, 'sine', 0.15, 0); tone(790, 0.18, 'sine', 0.12, 0.10); }     // 医疗包
+
+const dist2 = (a, b) => (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
+function elapsed(){ return (timer.acc + (timer.lastT ? performance.now() - timer.lastT : 0)) / 1000; }
+
+/* ---- 物资箱（黄区 + 红区地面随机刷新；击杀敌人掉落高价值箱） ---- */
+const LOOT_VALUE = 1000, DROP_VALUE = 3000;
+let lootGroup = null;
+let lootItems = [];
+/* 拾取物：去方块化造型（弹药箱 / 医疗箱 / 红区保险柜 / 击杀金匣） */
+const MAT_CRATE  = new THREE.MeshStandardMaterial({ color:0x33512f, roughness:0.85 });
+const MAT_CRATE2 = new THREE.MeshStandardMaterial({ color:0x21341f, roughness:0.9 });
+const MAT_GLOWC  = new THREE.MeshStandardMaterial({ color:0x0f3a44, emissive:0x25cfe4, emissiveIntensity:1.3, roughness:0.4 });
+const MAT_MED    = new THREE.MeshStandardMaterial({ color:0xe6edf2, roughness:0.7 });
+const MAT_MEDC   = new THREE.MeshStandardMaterial({ color:0xd8322c, emissive:0x5a0f0c, emissiveIntensity:0.7, roughness:0.6 });
+const MAT_SAFE   = new THREE.MeshStandardMaterial({ color:0x2a2e35, roughness:0.5, metalness:0.35 });
+const MAT_SAFEG  = new THREE.MeshStandardMaterial({ color:0x330c0c, emissive:0xff3030, emissiveIntensity:1.4, roughness:0.4 });
+const MAT_GOLD   = new THREE.MeshStandardMaterial({ color:0x8d6b12, emissive:0xd8a21f, emissiveIntensity:0.85, roughness:0.5, metalness:0.3 });
+
+function bx(w, h, d, x, y, z, mat){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.castShadow = true; return m;
+}
+function makeLootModel(kind){
+  const g = new THREE.Group();
+  if (kind === 'med'){
+    g.add(bx(1.02, 0.72, 0.72, 0, 0, 0, MAT_MED));
+    g.add(bx(0.60, 0.13, 0.13, 0, 0.02, 0.37, MAT_MEDC));
+    g.add(bx(0.13, 0.13, 0.60, 0, 0.02, 0.37, MAT_MEDC));
+    g.add(bx(0.74, 0.09, 0.09, 0, 0.36, 0, MAT_MEDC));
+    g.add(bx(0.24, 0.12, 0.06, 0, 0.10, -0.37, MAT_SAFE));
+  } else if (kind === 'big'){
+    g.add(bx(1.55, 1.25, 1.25, 0, 0, 0, MAT_SAFE));
+    g.add(bx(0.10, 1.0, 0.95, 0.80, 0, 0, MAT_SAFEG));       // 发光门缝
+    g.add(bx(0.13, 0.13, 0.55, 0.88, 0, 0.22, MAT_GOLD));    // 把手
+    g.add(bx(1.60, 0.10, 0.30, 0, 0.62, 0, MAT_SAFEG));      // 顶部警示条
+  } else if (kind === 'gold'){
+    g.add(bx(1.25, 0.82, 0.92, 0, 0, 0, MAT_GOLD));
+    g.add(bx(1.31, 0.10, 0.98, 0, 0.36, 0, MAT_SAFE));
+    g.add(bx(0.10, 0.10, 0.86, 0.66, 0, 0, MAT_SAFE));
+  } else {
+    g.add(bx(1.06, 0.72, 0.76, 0, 0, 0, MAT_CRATE));         // 军绿弹药箱
+    g.add(bx(1.12, 0.11, 0.82, 0, 0.30, 0, MAT_CRATE2));     // 箱盖
+    g.add(bx(0.15, 0.52, 0.06, 0.28, 0.02, 0.40, MAT_GLOWC));// 发光识别条
+    g.add(bx(0.15, 0.52, 0.06, -0.28, 0.02, 0.40, MAT_GLOWC));
+    g.add(bx(0.20, 0.09, 0.09, 0, 0.22, -0.40, MAT_SAFE));   // 提手
+  }
+  return g;
+}
+const LOOT_STYLE = { loot: { y: 1.0 }, gold: { y: 1.05 }, big: { y: 1.25 }, med: { y: 1.0 } };
+
+function lootPosBlocked(x, z){
+  const R = 1.7;
+  for (let i = 0; i < COL.length; i++){
+    const b = COL[i];
+    if (b.y1 <= P.step) continue;   // 可踩上的（pad 等）不算障碍
+    if (b.y0 >= P.h) continue;      // 头顶之上不算
+    if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
+  }
+  return false;
+}
+
+function pickLootPoints(n){
+  const pts = [];
+  let tries = 0;
+  while (pts.length < n && tries < 8000){
+    tries++;
+    const inner = Math.random() < 0.3;                       // 30% 落在红区，70% 中圈
+    const r = inner ? 8 + Math.random() * 30 : 62 + Math.random() * 70;
+    const a = Math.random() * Math.PI * 2;
+    const x = r * Math.cos(a), z = r * Math.sin(a);
+    if (lootPosBlocked(x, z)) continue;
+    if (Math.hypot(x - EXA.x, z - EXA.z) < EXA.r + 8) continue;
+    if (Math.hypot(x - EXB.x, z - EXB.z) < EXB.r + 8) continue;
+    if (pts.some(p => (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) < 100)) continue;
+    pts.push({ x, z });
+  }
+  return pts;
+}
+
+function addLootMesh(x, z, value, big){
+  if (!lootGroup) return null;
+  const mesh = new THREE.Mesh(big ? LOOT_GEO_BIG : LOOT_GEO_SMALL, big ? LOOT_MAT_BIG : LOOT_MAT_SMALL);
+  const y = big ? 1.15 : 1.0;
+  mesh.position.set(x, y, z);
+  mesh.name = 'LootBox';
+  mesh.castShadow = true;
+  mesh.userData.value = value;
+  lootGroup.add(mesh);
+  lootItems.push({ mesh, baseY: y, phase: Math.random() * Math.PI * 2, value });
+  return mesh;
+}
+
+function spawnLoot(){
+  if (lootGroup){ scene.remove(lootGroup); lootGroup = null; }
+  lootItems = [];
+  const n = 15 + Math.floor(Math.random() * 6);              // 15~20 个
+  const pts = pickLootPoints(n);
+  lootGroup = new THREE.Group(); lootGroup.name = 'Loot';
+  for (const p of pts) addLootMesh(p.x, p.z, LOOT_VALUE, false);
+  scene.add(lootGroup);
+}
+
+// 敌人死亡掉落：高价值箱（3000）
+function dropLoot(x, z){ return addLootMesh(x, z, DROP_VALUE, true); }
+
+/* ---- 准星拾取 ---- */
+const raycaster = new THREE.Raycaster();
+const SCREEN_CENTER = new THREE.Vector2(0, 0);
+let aimed = null;
+
+function updateAim(){
+  aimed = null;
+  if (settled || lootItems.length === 0){ el.prompt.style.display = 'none'; return; }
+  raycaster.far = 3.0;                                       // 3 米内
+  raycaster.setFromCamera(SCREEN_CENTER, camera);
+  const hits = raycaster.intersectObjects(lootGroup.children, true);   // 递归（拾取物是组合体）
+  if (hits.length){
+    let o = hits[0].object, id = null;
+    while (o && id == null){ if (o.userData && o.userData.lootId != null) id = o.userData.lootId; o = o.parent; }
+    if (id != null) aimed = serverLoot.get(id) || null;
+  }
+  if (aimed){
+    el.prompt.style.display = 'block';
+    el.prompt.innerHTML = (aimed.kind === 'med')
+      ? '<b>E</b> 拾取医疗包 <span class="v">+50 HP</span>'
+      : '<b>E</b> 拾取物资 <span class="v">+' + (aimed.value || 0).toLocaleString() + '</span>';
+  } else {
+    el.prompt.style.display = 'none';
+  }
+}
+
+function tryPickup(){
+  if (settled || !aimed) return;
+  netSend({ t:'pickup', id: aimed.id });             // 归属交给服务端裁决（谁先按 E 谁拿到）
+  aimed = null;
+  el.prompt.style.display = 'none';
+}
+
+/* ---- 撤离判定：A 停留 3s / B 停留 5s（基于真实时间） ---- */
+function updateZones(){
+  if (settled) return;
+  const e = elapsed();
+  for (const key of ['A', 'B']){
+    const Z = key === 'A' ? EXA : EXB, st = zones[key];
+    if (dist2(pos, Z) < Z.r * Z.r){
+      if (st.enter === null) st.enter = e;
+      if (!st.done && e - st.enter >= EXTRACT_HOLD[key]){ st.done = true; doExtract(key); }
+    } else {
+      st.enter = null;                 // 离开圈内则重新计时
+    }
+  }
+}
+
+function doExtract(key){
+  settled = true;
+  el.prompt.style.display = 'none';
+  el.extract.style.display = 'none';
+  resultCard.classList.remove('fail');
+  resultBig.textContent = '撤离成功！';
+  resultSub.innerHTML = '带出物资：<span class="val">' + carried.toLocaleString() + '</span> 价值';
+  resultZone.textContent = key + ' 撤离点';
+  el.result.style.display = 'flex';
+  sfxExtract();                                  // 嘟嘟
+  netSend({ t:'extract' });                      // 交由服务端结算 + 重生
+  if (controls.isLocked) controls.unlock();
+  updateHUD();
+}
+
+let deathUntil = 0, nextBeat = 0, pendingKiller = '';
+function doDefeat(){
+  settled = true;
+  el.prompt.style.display = 'none';
+  el.extract.style.display = 'none';
+  el.result.style.display = 'none';
+  deathUntil = performance.now() + 3000;          // 3 秒后重新部署
+  nextBeat = 0;
+  el.deathSec.textContent = '3';
+  el.deathBy.textContent = pendingKiller ? ('击杀者：' + pendingKiller) : '';
+  el.death.classList.add('show');
+  sfxDefeat();
+  updateHUD();
+}
+
+/* ---- HUD ---- */
+function zoneText(key){
+  const st = zones[key];
+  if (st.done) return '撤离成功 ✓';
+  if (st.enter === null) return '--';
+  const need = EXTRACT_HOLD[key];
+  const held = Math.min(elapsed() - st.enter, need);
+  return st.enter.toFixed(1) + 's · ' + held.toFixed(1) + '/' + need + 's';
+}
+
+function updateHUD(){
+  el.hp.textContent = hp;
+  el.hpfill.style.width = Math.max(0, hp / PLAYER_MAX_HP * 100) + '%';
+  el.hpfill.style.background = hp > 50 ? '#69e08a' : (hp > 25 ? '#ffd166' : '#ff6b6b');
+  el.armor.textContent = armor;
+  el.armorfill.style.width = (armorMax > 0 ? Math.max(0, armor / armorMax * 100) : 0) + '%';
+  el.money.textContent = save.money.toLocaleString();
+  el.weapon.textContent = WEAPON_NAME;
+  el.t.textContent = elapsed().toFixed(2) + ' s';
+  el.val.textContent = carried.toLocaleString();
+  if (el.banked) el.banked.textContent = banked.toLocaleString();
+  el.ta.textContent = zoneText('A');
+  el.ta.className = 'val' + (zones.A.done ? ' done' : (zones.A.enter !== null ? ' hold' : ''));
+  el.tb.textContent = zoneText('B');
+  el.tb.className = 'val' + (zones.B.done ? ' done' : (zones.B.enter !== null ? ' hold' : ''));
+}
+
+/* ---- 重置（R）：价值清零 + 物资重刷 ---- */
+function resetRun(){
+  // 联机版：R 只重置本地视图/计时（位置、血量、物资由服务端维护）
+  settled = false;
+  damageFlash = 0;
+  zones.A = { enter:null, done:false };
+  zones.B = { enter:null, done:false };
+  el.result.style.display = 'none';
+  el.prompt.style.display = 'none';
+  el.extract.style.display = 'none';
+  el.damage.style.opacity = '0';
+  resultCard.classList.remove('fail');
+  resultBig.textContent = '撤离成功！';
+  ammo = MAG_SIZE; reloading = false; reloadT = 0; fireCd = 0; spread = 0; recoil = 0; trigger = false;
+  el.ammo.classList.remove('reloading');
+  el.muzzle.style.opacity = '0';
+  updateAmmoHUD();
+  timer.acc = 0; timer.started = true;
+  timer.lastT = document.pointerLockElement ? performance.now() : null;
+  if (!document.pointerLockElement) overlay.style.display = 'flex';
+  updateHUD();
+}
+document.getElementById('restart').addEventListener('click', resetRun);
+
+/* ===================== 战斗与威胁（巡逻人机） ===================== */
+const PLAYER_MAX_HP = 100;
+let hp = PLAYER_MAX_HP;
+let damageFlash = 0;
+let enemies = [];
+let enemyGroup = null;
+/* ===================== 场景道具（固定种子 → 所有客户端一致） ===================== */
+const MAT_BARREL = new THREE.MeshStandardMaterial({ color:0x8f4a26, roughness:0.78, metalness:0.25 });
+const MAT_BARREL_R = new THREE.MeshStandardMaterial({ color:0x4a4f55, roughness:0.7, metalness:0.35 });
+const MAT_WOOD   = new THREE.MeshStandardMaterial({ color:0x7d5b34, roughness:0.92 });
+const MAT_SACK   = new THREE.MeshStandardMaterial({ color:0x8b7d56, roughness:0.96 });
+const MAT_METAL  = new THREE.MeshStandardMaterial({ color:0x676d74, roughness:0.55, metalness:0.45 });
+const MAT_LAMP   = new THREE.MeshStandardMaterial({ color:0xfff3c4, emissive:0x8a7a2a, emissiveIntensity:0.6, roughness:0.4 });
+const PROP_GEO = {
+  barrel: new THREE.CylinderGeometry(0.42, 0.42, 1.1, 14),
+  ring:   new THREE.CylinderGeometry(0.45, 0.45, 0.09, 14),
+  crate:  new THREE.BoxGeometry(0.95, 0.95, 0.95),
+  sack:   new THREE.BoxGeometry(1.15, 0.42, 0.62),
+  post:   new THREE.BoxGeometry(0.12, 1.1, 0.12),
+  rail:   new THREE.BoxGeometry(2.0, 0.07, 0.05),
+  pole:   new THREE.CylinderGeometry(0.11, 0.13, 5.2, 8),
+  head:   new THREE.BoxGeometry(0.7, 0.18, 0.34)
+};
+
+function propBlocked(x, z, R){
+  for (const b of COL){
+    if (b.y1 <= 0.6) continue;                       // 地面 / 矮台不算障碍
+    if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
+  }
+  return false;
+}
+function addPropCollider(x, z, r, h){
+  COL.push({ x0: x - r, x1: x + r, z0: z - r, z1: z + r, y0: 0, y1: h });
+}
+function makeProps(){
+  const g = new THREE.Group(); g.name = 'Props';
+  let seed = 20261122;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const put = (m, x, y, z, ry) => { m.position.set(x, y, z); if (ry) m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+
+  for (let i = 0; i < 46; i++){                       // 油桶
+    const r = 68 + rnd() * 48, a = rnd() * Math.PI * 2;
+    const x = r * Math.cos(a), z = r * Math.sin(a);
+    if (propBlocked(x, z, 0.9) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 16) continue;
+    const b = new THREE.Mesh(PROP_GEO.barrel, rnd() < 0.5 ? MAT_BARREL : MAT_BARREL_R);
+    put(b, x, 0.55, z, rnd() * 6.28);
+    put(new THREE.Mesh(PROP_GEO.ring, MAT_METAL), x, 0.35, z);
+    put(new THREE.Mesh(PROP_GEO.ring, MAT_METAL), x, 0.85, z);
+    addPropCollider(x, z, 0.5, 1.2);
+  }
+  for (let i = 0; i < 30; i++){                       // 木箱
+    const r = 66 + rnd() * 48, a = rnd() * Math.PI * 2;
+    const x = r * Math.cos(a), z = r * Math.sin(a);
+    if (propBlocked(x, z, 1.0) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 16) continue;
+    const s = 0.8 + rnd() * 0.6;
+    const c = new THREE.Mesh(PROP_GEO.crate, MAT_WOOD);
+    c.scale.setScalar(s); put(c, x, 0.48 * s, z, rnd() * 6.28);
+    addPropCollider(x, z, 0.55 * s, 1.0 * s);
+  }
+  for (let k = 0; k < 10; k++){                       // 沙袋掩体（小簇）
+    const r = 70 + rnd() * 42, a = rnd() * Math.PI * 2;
+    const bx0 = r * Math.cos(a), bz0 = r * Math.sin(a);
+    if (propBlocked(bx0, bz0, 2.2)) continue;
+    for (let i = 0; i < 4; i++){
+      const x = bx0 + (rnd() - 0.5) * 2.6, z = bz0 + (rnd() - 0.5) * 2.6;
+      if (propBlocked(x, z, 0.8)) continue;
+      const s = new THREE.Mesh(PROP_GEO.sack, MAT_SACK);
+      put(s, x, 0.21 + (i % 2) * 0.4, z, rnd() * 6.28);
+      if (i % 2 === 0) addPropCollider(x, z, 0.55, 1.0);
+    }
+  }
+  for (let i = 0; i < 18; i++){                       // 路灯
+    const r = 72 + rnd() * 40, a = rnd() * Math.PI * 2;
+    const x = r * Math.cos(a), z = r * Math.sin(a);
+    if (propBlocked(x, z, 0.9)) continue;
+    put(new THREE.Mesh(PROP_GEO.pole, MAT_METAL), x, 2.6, z);
+    const h = new THREE.Mesh(PROP_GEO.head, MAT_LAMP); put(h, x, 5.1, z, rnd() * 6.28);
+    addPropCollider(x, z, 0.3, 5.0);
+  }
+  scene.add(g);
+}
+
+/* ===================== 废墟细节 + 红区封锁线 ===================== */
+const MAT_RUBBER = new THREE.MeshStandardMaterial({ color:0x1b1b1e, roughness:0.96, metalness:0.02 });
+const MAT_WOOD_D = new THREE.MeshStandardMaterial({ color:0x6a4a29, roughness:0.96 });
+const MAT_RUBBLE = new THREE.MeshStandardMaterial({ color:0x8d867b, roughness:0.99 });
+const MAT_WIRE   = new THREE.LineBasicMaterial({ color:0x2a2a2d });
+const UNIT_BOX   = new THREE.BoxGeometry(1, 1, 1);
+
+/* 红区（辐射区）封锁线：破损混凝土墙的分段参数。
+   固定种子 → 客户端与 server.js 生成的碰撞盒完全一致（人机不会穿墙）。 */
+const DANGER_R = 50;
+function dangerRingChunks(){
+  let seed = 5150;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const out = [];
+  const N = 34;
+  for (let i = 0; i < N; i++){
+    const a = (i / N) * Math.PI * 2;
+    const rr = DANGER_R + (rnd() - 0.5) * 3;
+    const len = 5 + rnd() * 6, h = 2.2 + rnd() * 1.6;
+    const ry = -a + Math.PI / 2 + (rnd() - 0.5) * 0.25;
+    const tilt = (rnd() - 0.5) * 0.07;
+    const drop = (rnd() < 0.3) ? 0.35 : 0;
+    const gap = rnd() < 0.22;
+    if (gap) continue;                                  // 留缺口，别做成铁桶
+    out.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, len, h, ry, tilt, drop });
+  }
+  return out;
+}
+function dangerRingBoxes(){
+  const boxes = [];
+  for (const c of dangerRingChunks()){
+    const ux = Math.cos(c.ry), uz = -Math.sin(c.ry);    // 墙的走向（rotation.y 旋转的是局部 X 轴）
+    const segs = 5, step = c.len / segs;
+    for (let i = 0; i < segs; i++){
+      const t = (i + 0.5) * step - c.len / 2;
+      const x = c.x + ux * t, z = c.z + uz * t;
+      const r = step / 2 + 0.12;
+      boxes.push({ x0: x - r, x1: x + r, z0: z - r, z1: z + r, y0: 0, y1: c.h - c.drop });
+    }
+  }
+  return boxes;
+}
+
+function hazardSignTexture(){
+  const W = 128, H = 96;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b8a939'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#191919';
+  for (let i = -H; i < W + H; i += 30){
+    g.beginPath(); g.moveTo(i, H); g.lineTo(i + 15, H); g.lineTo(i + 15 + H, 0); g.lineTo(i + H, 0); g.closePath(); g.fill();
+  }
+  g.fillStyle = '#0d0d0d'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center';
+  g.fillText('☢ 危险区', W / 2, H / 2 + 9);
+  g.strokeStyle = '#0d0d0d'; g.lineWidth = 4; g.strokeRect(2, 2, W - 4, H - 4);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeRuins(){
+  const g = new THREE.Group(); g.name = 'Ruins';
+  let seed = 77112233;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const free = (x, z, R) => !propBlocked(x, z, R) && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 14;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3();
+
+  /* ① 废弃轮胎（一个 InstancedMesh = 1 次 draw call） */
+  const tires = new THREE.InstancedMesh(new THREE.TorusGeometry(0.42, 0.17, 6, 14), MAT_RUBBER, 110);
+  tires.castShadow = true; tires.receiveShadow = true;
+  let ti = 0;
+  for (let i = 0; i < 260 && ti < 110; i++){
+    const r = 26 + rnd() * 158, a = rnd() * Math.PI * 2;
+    const x = r * Math.cos(a), z = r * Math.sin(a);
+    if (!free(x, z, 1.0)) continue;
+    const stack = rnd() < 0.22 ? 2 + Math.floor(rnd() * 2) : 1;
+    for (let s = 0; s < stack && ti < 110; s++){
+      const lying = rnd() < 0.78;
+      e.set(lying ? 1.5708 : 0.32, rnd() * 6.28, lying ? 0 : 0.28);
+      q.setFromEuler(e);
+      sc.set(1, 1, 1);
+      m4.compose(new THREE.Vector3(x + (rnd() - 0.5) * 0.22, 0.17 + s * 0.30, z + (rnd() - 0.5) * 0.22), q, sc);
+      tires.setMatrixAt(ti++, m4);
+    }
+  }
+  tires.count = ti; tires.instanceMatrix.needsUpdate = true;
+  g.add(tires);
+
+  /* ② 沙袋掩体：成排两层（全部 InstancedMesh，几百个沙袋也只占 1 次 draw call） */
+  const sackXf = [];
+  for (let w = 0; w < 16; w++){
+    const r = 32 + rnd() * 145, a = rnd() * Math.PI * 2;
+    const bx = r * Math.cos(a), bz = r * Math.sin(a);
+    if (!free(bx, bz, 3.4)) continue;
+    const len = 4 + Math.floor(rnd() * 4);
+    const dir = rnd() * Math.PI, dx = Math.cos(dir), dz = Math.sin(dir);
+    for (let i = 0; i < len; i++){
+      for (let layer = 0; layer < 2; layer++){
+        const x = bx + dx * (i - len / 2) * 0.64 + (rnd() - 0.5) * 0.08;
+        const z = bz + dz * (i - len / 2) * 0.64 + (rnd() - 0.5) * 0.08;
+        sackXf.push([x, 0.21 + layer * 0.40, z, dir + (rnd() - 0.5) * 0.22]);
+      }
+      if (i % 2 === 0) addPropCollider(bx + dx * (i - len / 2) * 0.64, bz + dz * (i - len / 2) * 0.64, 0.44, 1.0);
+    }
+  }
+  if (sackXf.length){
+    const sacks = new THREE.InstancedMesh(PROP_GEO.sack, MAT_SACK, sackXf.length);
+    sacks.castShadow = true; sacks.receiveShadow = true;
+    sackXf.forEach((v, i) => {
+      q.setFromEuler(e.set(0, v[3], 0)); sc.set(1, 1, 1);
+      m4.compose(new THREE.Vector3(v[0], v[1], v[2]), q, sc);
+      sacks.setMatrixAt(i, m4);
+    });
+    sacks.instanceMatrix.needsUpdate = true;
+    g.add(sacks);
+  }
+
+  /* ③ 木箱：完整的 / 塌掉的 / 散落木板（三类各一个 InstancedMesh） */
+  const crateA = [], crateB = [], plankXf = [];
+  for (let i = 0; i < 30; i++){
+    const r = 28 + rnd() * 152, a = rnd() * Math.PI * 2;
+    const x = r * Math.cos(a), z = r * Math.sin(a);
+    if (!free(x, z, 1.1)) continue;
+    const s = 0.75 + rnd() * 0.5;
+    const broken = rnd() < 0.45;
+    if (broken) crateB.push([x, 0.24 * s, z, (rnd() - 0.5) * 0.55, rnd() * 6.28, (rnd() - 0.5) * 0.55, s]);
+    else crateA.push([x, 0.48 * s, z, 0, rnd() * 6.28, 0, s]);
+    addPropCollider(x, z, 0.5 * s, broken ? 0.6 : 1.0 * s);
+    if (broken && rnd() < 0.75){
+      for (let k = 0; k < 3; k++){
+        plankXf.push([x + (rnd() - 0.5) * 2.0, 0.05, z + (rnd() - 0.5) * 2.0,
+                      (rnd() - 0.5) * 0.3, rnd() * 6.28, 0.7 + rnd() * 0.7]);
+      }
+    }
+  }
+  const buildInst = (geo, mat, list, squashY) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    im.castShadow = true; im.receiveShadow = true;
+    list.forEach((v, i) => {
+      q.setFromEuler(e.set(v[3], v[4], v[5]));
+      sc.set(v[6], squashY ? v[6] * squashY : v[6], v[6]);
+      m4.compose(new THREE.Vector3(v[0], v[1], v[2]), q, sc);
+      im.setMatrixAt(i, m4);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    g.add(im);
+  };
+  buildInst(PROP_GEO.crate, MAT_WOOD, crateA, 1);
+  buildInst(PROP_GEO.crate, MAT_WOOD_D, crateB, 0.5);
+  // 木板：独立矩阵，长度/朝向各自不同
+  if (plankXf.length){
+    const im = new THREE.InstancedMesh(PROP_GEO.rail, MAT_WOOD_D, plankXf.length);
+    im.castShadow = true; im.receiveShadow = true;
+    plankXf.forEach((v, i) => {
+      q.setFromEuler(e.set(0, v[4], v[3]));
+      sc.set(v[5], 1, 1.3);
+      m4.compose(new THREE.Vector3(v[0], v[1], v[2]), q, sc);
+      im.setMatrixAt(i, m4);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    g.add(im);
+  }
+
+  /* ④ 倒下的电线杆（横躺 + 断头） */
+  for (let i = 0; i < 9; i++){
+    const r = 38 + rnd() * 145, a = rnd() * Math.PI * 2;
+    const x = r * Math.cos(a), z = r * Math.sin(a);
+    if (!free(x, z, 3.2)) continue;
+    const pole = new THREE.Mesh(PROP_GEO.pole, MAT_METAL);
+    pole.rotation.order = 'YXZ';
+    pole.rotation.set(Math.PI / 2, rnd() * Math.PI, 0);
+    pole.position.set(x, 0.14, z);
+    pole.castShadow = true; pole.receiveShadow = true;
+    g.add(pole);
+    addPropCollider(x, z, 2.4, 0.3);                    // 矮：能跨过去，但挡枪线
+  }
+
+  /* ⑤ 瓦砾：贴着墙根长出来 + 零散乱石（一个 InstancedMesh） */
+  const rub = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.34, 0), MAT_RUBBLE, 260);
+  rub.castShadow = true; rub.receiveShadow = true;
+  let ri = 0;
+  for (let i = 0; i < 900 && ri < 260; i++){
+    let x, z;
+    if (rnd() < 0.62){
+      const b = COL[Math.floor(rnd() * COL.length)];
+      if (!b || b.y1 <= 1) continue;
+      const side = Math.floor(rnd() * 4), t = rnd();
+      if (side === 0){ x = b.x0 + t * (b.x1 - b.x0); z = b.z0 - 0.5; }
+      else if (side === 1){ x = b.x0 + t * (b.x1 - b.x0); z = b.z1 + 0.5; }
+      else if (side === 2){ x = b.x0 - 0.5; z = b.z0 + t * (b.z1 - b.z0); }
+      else { x = b.x1 + 0.5; z = b.z0 + t * (b.z1 - b.z0); }
+      x += (rnd() - 0.5) * 1.4; z += (rnd() - 0.5) * 1.4;
+    } else {
+      const r = 24 + rnd() * 162, a = rnd() * Math.PI * 2;
+      x = r * Math.cos(a); z = r * Math.sin(a);
+    }
+    if (propBlocked(x, z, 0.3)) continue;
+    const s = 0.35 + rnd() * 0.85;
+    e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28);
+    q.setFromEuler(e);
+    sc.set(s, s * 0.6, s);
+    m4.compose(new THREE.Vector3(x, 0.09 * s, z), q, sc);
+    rub.setMatrixAt(ri++, m4);
+  }
+  rub.count = ri; rub.instanceMatrix.needsUpdate = true;
+  g.add(rub);
+
+  /* ⑥ 红区封锁线：破损混凝土墙 + 带刺铁丝网 + 危险警示牌 */
+  const matWall = PBR.concrete || new THREE.MeshStandardMaterial({ color:0xbdb6ab, roughness:0.98 });
+  for (const c of dangerRingChunks()){
+    const mesh = new THREE.Mesh(UNIT_BOX, matWall);
+    mesh.scale.set(c.len, c.h, 0.5);
+    mesh.position.set(c.x, c.h / 2 - c.drop, c.z);
+    mesh.rotation.set(0, c.ry, c.tilt);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    g.add(mesh);
+    mapSolids.push(mesh);                               // 能挡子弹
+  }
+  const ringBoxes = dangerRingBoxes();
+  for (const b of ringBoxes) COL.push(b);               // 与服务端一致的碰撞盒
+
+  // 带刺铁丝网：立柱（InstancedMesh）+ 折线铁丝（1 个 LineSegments）
+  const Rw = DANGER_R - 2.4;
+  const postGeo = new THREE.CylinderGeometry(0.055, 0.065, 2.15, 5);
+  const posts = new THREE.InstancedMesh(postGeo, MAT_METAL, 90);
+  posts.castShadow = true;
+  let pi = 0;
+  const NP = 54;
+  for (let i = 0; i < NP && pi < 90; i++){
+    const a = (i / NP) * Math.PI * 2;
+    m4.compose(new THREE.Vector3(Math.cos(a) * Rw, 1.07, Math.sin(a) * Rw), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+    posts.setMatrixAt(pi++, m4);
+  }
+  posts.count = pi; posts.instanceMatrix.needsUpdate = true;
+  g.add(posts);
+
+  const pts = [];
+  const steps = 108;
+  for (let h = 0; h < 3; h++){
+    const y = 0.5 + h * 0.62, off = 0.09 * (h % 2 ? 1 : -1);
+    for (let i = 0; i < steps; i++){
+      const a0 = (i / steps) * Math.PI * 2, a1 = ((i + 1) / steps) * Math.PI * 2;
+      const x0 = Math.cos(a0) * Rw, z0 = Math.sin(a0) * Rw;
+      const x1 = Math.cos(a1) * Rw, z1 = Math.sin(a1) * Rw;
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      const ya = y + (i % 2 ? off : -off), yb = y + (i % 2 ? -off : off);
+      pts.push(new THREE.Vector3(x0, ya, z0), new THREE.Vector3(mx, yb, mz));
+      pts.push(new THREE.Vector3(mx, yb, mz), new THREE.Vector3(x1, ya, z1));
+    }
+  }
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), MAT_WIRE));
+
+  // 危险警示牌
+  const signMat = new THREE.MeshStandardMaterial({ map: hazardSignTexture(), roughness:0.85, metalness:0.1, side: THREE.DoubleSide });
+  const signGeo = new THREE.PlaneGeometry(1.5, 1.05);
+  for (let i = 0; i < 8; i++){
+    const a = (i / 8) * Math.PI * 2 + 0.3;
+    const x = Math.cos(a) * (DANGER_R - 4.5), z = Math.sin(a) * (DANGER_R - 4.5);
+    if (propBlocked(x, z, 0.6)) continue;
+    const post = new THREE.Mesh(PROP_GEO.post, MAT_METAL);
+    post.scale.set(1, 1.9, 1); post.position.set(x, 1.05, z);
+    post.castShadow = true; g.add(post);
+    const sign = new THREE.Mesh(signGeo, signMat);
+    sign.position.set(x, 1.85, z);
+    sign.rotation.y = -a + Math.PI / 2;
+    sign.castShadow = true; g.add(sign);
+  }
+
+  scene.add(g);
+}
+
+/* ===================== 局外：账号存档 + 准备大厅 ===================== */
+const SAVE_KEY = 'extraction.save.v1';
+const START_MONEY = 3000;                 // 初始资金（想改直接改这个数）
+const PRESETS = {
+  knife: { id:'knife', name:'跑刀仔',   cost:0,    weapon:'手枪',   armor:0,   speed:1.00, mag:12, reload:1.1, fireIv:0.30, auto:false,
+           desc:'只有一把小手枪：单发、伤害低，裸奔进图搏一把。' },
+  std:   { id:'std',   name:'标准兵',   cost:2000, weapon:'步枪',   armor:50,  speed:1.00, mag:30, reload:1.6, fireIv:0.11, auto:true,
+           desc:'步枪可连发（单发 25 / 爆头 50），带 50 点护甲。' },
+  heavy: { id:'heavy', name:'全装大佬', cost:8000, weapon:'狙击枪', armor:100, speed:0.88, mag:5,  reload:2.2, fireIv:0.55, auto:false,
+           desc:'狙击枪 80 伤害、爆头必杀，100 护甲，移速 -12%。' }
+};
+
+let save = loadSave();
+let selPreset = (save.preset && PRESETS[save.preset]) ? save.preset : 'knife';
+let raidActive = false, enterCost = 0, raidEndAt = 0, raidEndSummary = '';
+
+function loadSave(){
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (s && typeof s.money === 'number')
+      return Object.assign({ money: START_MONEY, preset:'knife', runs:0, deaths:0, extracts:0, best:0 }, s);
+  } catch (e) {}
+  return { money: START_MONEY, preset:'knife', runs:0, deaths:0, extracts:0, best:0 };
+}
+function persist(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+
+function renderHall(note){
+  el.hallMoney.textContent = save.money.toLocaleString();
+  el.presetList.innerHTML = Object.values(PRESETS).map(p => {
+    const afford = save.money >= p.cost;
+    return '<div class="pcard' + (p.id === selPreset ? ' sel' : '') + (afford ? '' : ' locked') + '" data-p="' + p.id + '">' +
+      '<div class="pn">' + p.name + '</div>' +
+      '<div class="pr">武器：' + p.weapon + '<br>护甲：' + (p.armor ? p.armor : '无') +
+      '<br>移速：' + Math.round(p.speed * 100) + '%<br>' + p.desc + '</div>' +
+      '<div class="pc ' + (p.cost ? 'paid' : 'free') + '">' + (p.cost ? '💴 ' + p.cost.toLocaleString() : '免费') + '</div>' +
+      '</div>';
+  }).join('');
+  const cur = PRESETS[selPreset];
+  el.enterBtn.disabled = save.money < cur.cost;
+  el.enterBtn.textContent = '装备并进入对局（' + (cur.cost ? '-' + cur.cost.toLocaleString() : '免费') + '）';
+  if (note != null) el.hallNote.textContent = note;
+}
+function openHall(note){
+  raidActive = false;
+  // 如果当前选的配装买不起，自动回落到"买得起里最贵的"
+  if (!PRESETS[selPreset] || save.money < PRESETS[selPreset].cost){
+    const afford = Object.values(PRESETS).filter(p => save.money >= p.cost).sort((a, b) => b.cost - a.cost)[0];
+    if (afford) selPreset = afford.id;
+  }
+  el.hall.classList.add('show');
+  overlay.style.display = 'none';
+  el.death.classList.remove('show');
+  el.result.style.display = 'none';
+  renderHall(note);
+}
+function enterRaid(){
+  const p = PRESETS[selPreset];
+  if (save.money < p.cost) return;
+  save.money -= p.cost; save.runs++; save.preset = selPreset; persist();
+  enterCost = p.cost;
+  raidActive = true;
+  el.hall.classList.remove('show');
+  el.hallNote.textContent = '';
+  connectNet(selPreset);                       // 带着配装进入对局
+  try { controls.lock(); } catch (e) {}
+}
+
+el.presetList.addEventListener('click', e => {
+  const card = e.target && e.target.closest ? e.target.closest('.pcard') : null;
+  if (!card) return;
+  const id = card.getAttribute('data-p');
+  if (PRESETS[id] && save.money >= PRESETS[id].cost){ selPreset = id; save.preset = id; persist(); renderHall(); }
+});
+el.enterBtn.addEventListener('click', enterRaid);
+el.wipeBtn.addEventListener('click', () => {
+  save = { money: START_MONEY, preset:'knife', runs:0, deaths:0, extracts:0, best:0 };
+  persist(); selPreset = 'knife'; renderHall('存档已清空（恢复到初始 ' + START_MONEY + '）');
+});
+
+/* ===================== 联机（WebSocket 客户端） ===================== */
+/* 云端适配：地址从当前页面动态推导，绝不再写死 localhost
+   · https 页面 → wss:// ，http 页面 → ws://（同一 host，Fly / Railway / Render 都适用）
+   · 支持 ?ws=wss://xxx 手动覆盖（本地调试远端服务用）
+   · 部署在子路径（如 /game/）也不受影响，因为只取 host 不带 path */
+function resolveWsUrl(){
+  try {
+    const q = new URLSearchParams(location.search).get('ws');
+    if (q) return q.replace(/\/+$/, '');
+  } catch (e) {}
+  const proto = (location.protocol === 'https:') ? 'wss:' : 'ws:';
+  return proto + '//' + (location.host || 'localhost:8080');
+}
+const WS_URL = resolveWsUrl();
+let ws = null, myId = null, netReady = false, banked = 0, netCount = -1, closingIntentionally = false, poisonR = 0;
+
+const remotes = new Map();              // id -> { mesh(包装组), mixer, tx, tz, tyaw, hp, dead, name, bot }
+const remoteGroup = new THREE.Group(); remoteGroup.name = 'RemotePlayers';
+scene.add(remoteGroup);
+
+/* ---- 军人模型（assets/Soldier.glb，带 Idle/Run/Walk 骨骼动画） ---- */
+let CHAR_SRC = null, CHAR_CLIPS = [], CHAR_FAILED = false, CHAR_OFFSET_Y = 0;
+const CHAR_H = 1.85;                    // 目标身高（米）
+const MODEL_YAW = 0;                    // Quaternius 模型正面朝 +Z，无需翻转
+const WALK_STRIDE = 1.5;                // Walk 动画自带的默认步幅速度（m/s）
+const RUN_STRIDE = 4.4;                 // Run 动画自带的默认步幅速度（m/s）
+const _qTarget = new THREE.Quaternion();
+const _eTarget = new THREE.Euler();
+let CHAR_B64 = '';                      // ← 构建脚本会把模型 base64 注入这里（本地双击也能加载）
+
+function b64ToBuf(b64){
+  const bin = atob(b64);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
+}
+
+/* 程序化人形：模型不可用时的兜底（绝不再退回方块） */
+function makeHumanoid(color){
+  const g = new THREE.Group();
+  const cloth = new THREE.MeshStandardMaterial({ color: color.clone().multiplyScalar(0.5), roughness: 0.92, metalness: 0.05 });
+  const gear  = new THREE.MeshStandardMaterial({ color: 0x3a4038, roughness: 0.8 });
+  const skin  = new THREE.MeshStandardMaterial({ color: 0x9a8b78, roughness: 0.75 });
+  const gp = (geo, mat, x, y, z, rz) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+    if (rz) m.rotation.z = rz;
+    m.castShadow = true; g.add(m); return m;
+  };
+  gp(new THREE.CapsuleGeometry(0.20, 0.42, 4, 10), cloth, 0, 1.18, 0);
+  gp(new THREE.CapsuleGeometry(0.135, 0.20, 4, 8), gear, 0, 1.28, 0.01);
+  gp(new THREE.SphereGeometry(0.17, 12, 10), skin, 0, 1.62, 0);
+  gp(new THREE.SphereGeometry(0.19, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), gear, 0, 1.63, 0);
+  gp(new THREE.CapsuleGeometry(0.075, 0.30, 4, 8), cloth, -0.27, 1.28, 0, 0.25);
+  gp(new THREE.CapsuleGeometry(0.075, 0.30, 4, 8), cloth, 0.27, 1.28, 0, -0.25);
+  gp(new THREE.CapsuleGeometry(0.10, 0.42, 4, 8), cloth, -0.11, 0.55, 0);
+  gp(new THREE.CapsuleGeometry(0.10, 0.42, 4, 8), cloth, 0.11, 0.55, 0);
+  return g;
+}
+
+/* 枪：挂在右手骨骼上 */
+function makeRifle(){
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x272b30, roughness: 0.55, metalness: 0.6 });
+  const grip = new THREE.MeshStandardMaterial({ color: 0x3a2d20, roughness: 0.9 });
+  const b = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+  b(0.055, 0.065, 0.42, 0, 0, 0.06, dark);      // 机匣
+  b(0.030, 0.030, 0.34, 0, 0.005, 0.42, dark);  // 枪管
+  b(0.045, 0.14, 0.08, 0, -0.10, 0.02, grip);   // 握把
+  b(0.042, 0.16, 0.07, 0, -0.11, 0.16, dark);   // 弹匣
+  b(0.05, 0.07, 0.22, 0, -0.01, -0.24, grip);   // 枪托
+  b(0.02, 0.05, 0.02, 0, 0.055, 0.30, dark);    // 准星
+  return g;
+}
+/* 真实枪械模型（assets/gun.glb，CC0 的 AK-47；加载失败则回退程序化步枪） */
+let GUN_SRC = null, GUN_FAILED = false;
+let GUN_B64 = '';                       // ← 构建脚本注入的枪械模型 base64
+const GUN_LEN = 0.85;                   // 目标枪长（米）
+const GUN_FLIP = false;                 // 如果枪口朝后了，把这个改成 true
+
+function loadGunModel(){
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);            // 这个枪模型用了 EXT_meshopt_compression
+  const onLoad = (gltf) => {
+    const src = gltf.scene;
+    src.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(src);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const longest = Math.max(size.x, size.y, size.z);
+    src.scale.setScalar(GUN_LEN / Math.max(1e-6, longest));   // 归一化到 0.85m
+    src.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(src);
+    const c2 = new THREE.Vector3(); b2.getCenter(c2);
+    src.position.sub(c2);                                     // 居中
+    // 长轴是 Z：把"握把"（约 1/4 处）挪到原点，这样手握在握把上
+    src.position.z += (b2.max.z - b2.min.z) * 0.22;
+    const wrap = new THREE.Group();
+    wrap.add(src);
+    if (GUN_FLIP) wrap.rotation.y = Math.PI;
+    wrap.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    GUN_SRC = wrap;
+    for (const [id, r] of remotes) rebuildRemote(r, id);      // 已建好的角色换真枪
+    buildViewModel();                                          // 第一人称视图模型也换真枪
+    console.log('[gun] AK-47 模型已加载');
+  };
+  const onErr = () => { GUN_FAILED = true; console.warn('[gun] gun.glb 加载失败，使用程序化步枪'); buildViewModel(); };
+  if (GUN_B64 && GUN_B64.length > 2000){
+    try { loader.parse(b64ToBuf(GUN_B64), '', onLoad, onErr); return; } catch (e) { /* 落到文件加载 */ }
+  }
+  loader.load('assets/gun.glb', onLoad, undefined, onErr);
+}
+
+/* ===================== 第一人称武器（视图模型 + 枪口火光 + 弹壳抛出） ===================== */
+const VM_BASE = new THREE.Vector3(0.185, -0.155, -0.40);  // 视图模型基准位置（相机空间）
+const VM_SCALE = 0.56;                                    // 真枪 0.85m 直接怼脸太大，缩到 0.56 才是正常持枪视野
+let viewModel = null, vmFlash = null, vmFlashT = 0, vmLight = null, vmBob = 0;
+const SHELLS = [], SHELL_MAX = 14;
+const _vmRight = new THREE.Vector3(), _vmUp = new THREE.Vector3(), _vmFwd = new THREE.Vector3();
+
+function makeShellPool(){
+  const geo = new THREE.CylinderGeometry(0.0105, 0.0105, 0.05, 6);
+  const mat = new THREE.MeshStandardMaterial({ color:0xb8931f, roughness:0.34, metalness:0.92 });
+  for (let i = 0; i < SHELL_MAX; i++){
+    const m = new THREE.Mesh(geo, mat);
+    m.visible = false; m.castShadow = false;
+    scene.add(m);
+    SHELLS.push({ mesh: m, v: new THREE.Vector3(), w: new THREE.Vector3(), life: 0 });
+  }
+}
+
+function buildViewModel(){
+  if (viewModel) return;
+  const gun = (GUN_SRC && !GUN_FAILED) ? GUN_SRC.clone(true) : makeRifle();
+  gun.rotation.y = Math.PI;                       // 模型 +Z＝枪口朝前，相机看向 -Z，翻过来
+  // 视图模型单独调色：原枪托木色太艳，压暗+降饱和才配得上沙尘天
+  gun.traverse(o => {
+    if (o.isMesh && o.material){
+      o.material = o.material.clone();
+      if (o.material.color) o.material.color.multiply(new THREE.Color(0x8f8880));
+      o.material.roughness = Math.min(1, (o.material.roughness || 0.5) + 0.18);
+      o.material.envMapIntensity = 0.5;
+    }
+  });
+  const holder = new THREE.Group();
+  holder.name = 'ViewModel';
+  holder.scale.setScalar(VM_SCALE);
+  holder.rotation.set(0.035, -0.055, 0);          // 枪口略压、枪身略内收，贴住画面右下
+  holder.add(gun);
+  // 枪口火光：交叉两片 + 一盏短促点光（只在开火瞬间点亮，几乎不耗性能）
+  const flashMat = new THREE.MeshBasicMaterial({ color:0xffd27a, transparent:true, opacity:0.95,
+                                                 blending: THREE.AdditiveBlending, depthWrite:false, side: THREE.DoubleSide });
+  vmFlash = new THREE.Group();
+  for (let i = 0; i < 2; i++){
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.30), flashMat);
+    p.rotation.z = i * Math.PI / 2;
+    vmFlash.add(p);
+  }
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), flashMat);
+  vmFlash.add(core);
+  vmFlash.position.set(0, 0.012, -0.52);          // 枪口
+  vmFlash.visible = false;
+  holder.add(vmFlash);
+  vmLight = new THREE.PointLight(0xffc06a, 0, 7, 2);
+  vmLight.position.copy(vmFlash.position);
+  holder.add(vmLight);
+  // 视图模型不进射线检测、不投影（避免遮挡与开销）
+  holder.traverse(o => { if (o.isMesh){ o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
+  camera.add(holder);
+  viewModel = holder;
+}
+
+function ejectShell(){
+  const s = SHELLS.find(x => !x.mesh.visible);
+  if (!s) return;
+  camera.updateMatrixWorld();
+  camera.matrixWorld.extractBasis(_vmRight, _vmUp, _vmFwd);
+  const m = s.mesh;
+  m.visible = true;
+  m.position.copy(camera.position)
+    .addScaledVector(_vmRight, 0.16).addScaledVector(_vmUp, -0.08).addScaledVector(_vmFwd, -0.30);
+  s.v.set((1.8 + Math.random() * 1.2), (1.4 + Math.random() * 0.8), (0.4 + Math.random() * 0.8));
+  s.v.set(
+    s.v.x * _vmRight.x + s.v.y * _vmUp.x + s.v.z * _vmFwd.x,
+    s.v.x * _vmRight.y + s.v.y * _vmUp.y + s.v.z * _vmFwd.y,
+    s.v.x * _vmRight.z + s.v.y * _vmUp.z + s.v.z * _vmFwd.z
+  );
+  s.w.set((Math.random() - 0.5) * 22, (Math.random() - 0.5) * 22, (Math.random() - 0.5) * 22);
+  s.life = 1.5;
+}
+
+function updateShells(dt){
+  for (const s of SHELLS){
+    if (!s.mesh.visible) continue;
+    s.life -= dt;
+    s.v.y -= 16 * dt;
+    s.mesh.position.addScaledVector(s.v, dt);
+    s.mesh.rotation.x += s.w.x * dt; s.mesh.rotation.y += s.w.y * dt; s.mesh.rotation.z += s.w.z * dt;
+    if (s.life <= 0 || s.mesh.position.y < 0.02){ s.mesh.visible = false; }
+  }
+}
+
+function updateViewModel(dt){
+  if (!viewModel) return;
+  const moving = (keys.w || keys.a || keys.s || keys.d) && onGround;
+  vmBob += dt * (keys.shift ? 12.5 : 8.2) * (moving ? 1 : 0);
+  const amp = keys.shift ? 1.7 : 1.0;
+  const bx = Math.sin(vmBob) * 0.0065 * amp;
+  const by = Math.abs(Math.cos(vmBob)) * 0.0055 * amp;
+  const dead = deathUntil > performance.now();
+  viewModel.visible = !dead && raidActive;
+  // 换弹：整枪下沉 + tilt
+  let rl = 0;
+  if (reloading) rl = Math.min(1, Math.max(0, 1 - reloadT / RELOAD_TIME));
+  const dip = Math.sin(rl * Math.PI) * 0.13;
+  viewModel.position.set(VM_BASE.x - bx, VM_BASE.y - by - dip - recoil * 0.16, VM_BASE.z + recoil * 0.30);
+  viewModel.rotation.set(recoil * 0.9 + dip * 0.5, -0.03 + bx * 1.2, -bx * 1.6 + dip * 0.35);
+  if (vmFlashT > 0){
+    vmFlashT -= dt;
+    if (vmFlashT <= 0){ vmFlash.visible = false; vmLight.intensity = 0; }
+  }
+  updateShells(dt);
+}
+
+function attachWeapon(model, yaw){
+  // ✅ Socket（插槽）方案：在右手骨骼下建一个空节点，把枪挂上去，枪自然跟随手部动作
+  let hand = null;
+  model.traverse(o => { if (!hand && o.name && /RightHand$/.test(o.name)) hand = o; });
+  if (!hand) return null;
+  const socket = new THREE.Object3D();
+  socket.name = 'WeaponSocket';
+  hand.add(socket);
+  model.updateWorldMatrix(true, true);
+  const ws = new THREE.Vector3(); socket.getWorldScale(ws);
+  const gun = (GUN_SRC && !GUN_FAILED) ? GUN_SRC.clone(true) : makeRifle();
+  gun.scale.setScalar(1 / (ws.x || 1));                 // 骨骼是厘米级，反向补偿
+  // 只在挂载这一刻按"手骨当前朝向"算一次相对旋转；之后完全跟随手骨，不再每帧硬扭
+  const hq = new THREE.Quaternion(); socket.getWorldQuaternion(hq).invert();
+  const yv = yaw || 0;
+  const fwd = new THREE.Vector3(Math.sin(yv), 0, Math.cos(yv));
+  const upv = new THREE.Vector3(0, 1, 0);
+  const xA = new THREE.Vector3().crossVectors(upv, fwd).normalize();
+  const yA = new THREE.Vector3().crossVectors(fwd, xA).normalize();
+  const wantQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yA, fwd));
+  gun.quaternion.copy(hq.clone().multiply(wantQ));
+  gun.position.set(0, 0, 0);
+  socket.add(gun);
+  return gun;
+}
+
+/* 把骨头"指向"某个世界方向（用四元数精确换算，不靠猜欧拉角） */
+function pointBone(bone, wantDir){
+  if (!bone) return;
+  let child = null;
+  for (const c of bone.children) if (c.isBone){ child = c; break; }   // 骨头指向 = 到下一节骨头
+  if (!child) return;
+  bone.updateWorldMatrix(true, false);
+  const pa = new THREE.Vector3(); bone.getWorldPosition(pa);
+  const cb = new THREE.Vector3(); child.getWorldPosition(cb);
+  const cur = cb.sub(pa).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(cur, wantDir.clone().normalize());
+  const wq = new THREE.Quaternion(); bone.getWorldQuaternion(wq);
+  const nw = q.multiply(wq);
+  const pq = new THREE.Quaternion(); (bone.parent || bone).getWorldQuaternion(pq);
+  bone.quaternion.copy(pq.invert().multiply(nw));
+  bone.updateWorldMatrix(false, true);
+}
+
+/* 强制"双手端枪"姿势：彻底摆脱 T-Pose / 动画失效问题 */
+const ARM_KEYS = ['RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm', 'LeftHand', 'Neck', 'Head'];
+
+/* 左臂两骨骼 IK：让左手真正伸到"护木"上（而不是张开手掌往前够） */
+function ikLeftArm(r, b, target, pole){
+  const len = r.armLen;
+  if (!len || !b.LeftArm || !b.LeftForeArm || !b.LeftHand) return;
+  const S = new THREE.Vector3(); b.LeftArm.getWorldPosition(S);
+  const T = target.clone();
+  const maxD = len.L1 + len.L2 - 0.02;
+  let d = S.distanceTo(T);
+  if (d > maxD){ T.copy(S).addScaledVector(T.clone().sub(S).normalize(), maxD); d = maxD; }
+  if (d < 0.05) return;
+  const dir = T.clone().sub(S).normalize();
+  const a = (len.L1 * len.L1 - len.L2 * len.L2 + d * d) / (2 * d);      // 沿 S→T 的投影
+  const hh = Math.sqrt(Math.max(0, len.L1 * len.L1 - a * a));            // 垂直偏移 → 定肘
+  const perl = pole.clone();
+  const perp = perl.sub(dir.clone().multiplyScalar(perl.dot(dir)));
+  if (perp.lengthSq() < 1e-6) perp.set(0, -1, 0);
+  perp.normalize();
+  const Elbow = S.clone().addScaledVector(dir, a).addScaledVector(perp, hh);
+  pointBone(b.LeftArm, Elbow.clone().sub(S));
+  pointBone(b.LeftForeArm, T.clone().sub(Elbow));
+  // 注意：不要反转手掌！让手自然延续前臂方向即可（之前 -dir 会把整只手翻折到后面）
+}
+
+function poseArms(r, yaw){
+  if (!r.body || !CHAR_SRC) return;
+  if (!r.bones){
+    r.bones = {};
+    r.body.traverse(o => {
+      if (o.isBone && o.name) for (const k of ARM_KEYS) if (o.name.endsWith(k) && !r.bones[k]) r.bones[k] = o;
+    });
+    // 绑定姿势下量一次骨头长度（给 IK 用）
+    const b0 = r.bones, P = o => { const v = new THREE.Vector3(); o.getWorldPosition(v); return v; };
+    if (b0.LeftArm && b0.LeftForeArm && b0.LeftHand){
+      const S = P(b0.LeftArm), E = P(b0.LeftForeArm), H = P(b0.LeftHand);
+      r.armLen = { L1: S.distanceTo(E), L2: E.distanceTo(H) };
+    }
+  }
+  const b = r.bones;
+  if (!b.RightArm || !b.RightForeArm) return;
+  const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const up = new THREE.Vector3(0, 1, 0);
+  const D = (a, u, f) => new THREE.Vector3().addScaledVector(right, a).addScaledVector(up, u).addScaledVector(fwd, f).normalize();
+  // 右手：端枪在身前（枪身贴近身体中线）
+  pointBone(b.RightArm,     D(-0.05, -0.93,  0.34));
+  pointBone(b.RightForeArm, D(-0.10,  0.34,  0.93));
+  // 左手：自然收到腰侧扶装具（低姿携行，最稳、最不"诡异"）
+  pointBone(b.LeftArm,      D(-0.26, -0.90,  0.30));
+  pointBone(b.LeftForeArm,  D( 0.34, -0.34,  0.42));
+  // 抬头
+  pointBone(b.Neck, new THREE.Vector3(0, 1, 0.06));
+  pointBone(b.Head, new THREE.Vector3(0, 1, 0));
+  // 枪挂在脊柱上（固定），这里不再每帧扭正，避免和手臂动画打架
+}
+
+/* 让枪始终"枪口朝角色正前方、枪身水平"（不受手骨翻滚影响） */
+function alignWeapon(r, yaw){
+  const w = r.weapon; if (!w || !w.parent) return;
+  const hand = w.parent;
+  hand.updateWorldMatrix(true, false);
+  const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+  const up = new THREE.Vector3(0, 1, 0);
+  const xA = new THREE.Vector3().crossVectors(up, fwd).normalize();
+  const yA = new THREE.Vector3().crossVectors(fwd, xA).normalize();
+  const want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yA, fwd));
+  const hq = new THREE.Quaternion(); hand.getWorldQuaternion(hq);
+  w.quaternion.copy(hq).invert().multiply(want);
+}
+
+function loadCharacterModel(){
+  const loader = new GLTFLoader();
+  const onLoad = (gltf) => {
+    const src = gltf.scene;
+    src.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(src);
+    const size = new THREE.Vector3(); box.getSize(size);
+    src.scale.setScalar(CHAR_H / Math.max(0.001, size.y));
+    src.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(src);
+    CHAR_OFFSET_Y = -b2.min.y;
+    src.traverse(o => {
+      if (o.isMesh){
+        o.castShadow = true; o.receiveShadow = true;
+        if (o.material){
+          o.material = o.material.clone();
+          if (o.material.color) o.material.color.multiply(new THREE.Color(0x6d7660));  // 军绿做旧，去掉"白模"
+          o.material.roughness = 0.88; o.material.metalness = 0.05;
+        }
+        o.frustumCulled = false;
+      }
+    });
+    CHAR_SRC = src;
+    CHAR_CLIPS = gltf.animations || [];
+    CHAR_FAILED = false;
+    for (const [id, r] of remotes){ rebuildRemote(r, id); }      // 已建好的临时人形 → 换成军人模型
+  };
+  const onErr = () => {
+    CHAR_FAILED = true;
+    console.warn('[char] 军人模型不可用，使用程序化人形兜底（建议用「启动游戏.bat」以 http 方式打开以加载完整模型）');
+    for (const [id, r] of remotes){ rebuildRemote(r, id); }
+  };
+  if (CHAR_B64 && CHAR_B64.length > 2000){
+    try { loader.parse(b64ToBuf(CHAR_B64), '', onLoad, onErr); return; } catch (e) { /* 落到文件加载 */ }
+  }
+  loader.load('assets/man.glb', onLoad, undefined, onErr);   // Quaternius Animated Human（CC0，含 Idle/Walk/Run/Death）
+}
+
+function charAnimSet(r, name){
+  if (!r.actions || !r.actions[name] || r.cur === name) return;
+  const next = r.actions[name];
+  const prev = (r.cur && r.actions[r.cur]) ? r.actions[r.cur] : null;
+  next.enabled = true;
+  next.setEffectiveTimeScale(1);
+  next.setEffectiveWeight(1);
+  next.reset();
+  if (name === 'Death'){ next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; }
+  else next.setLoop(THREE.LoopRepeat, Infinity);
+  next.play();
+  if (prev && prev !== next) prev.crossFadeTo(next, 0.2, false);   // 0.2s 平滑过渡，不再硬切
+  r.cur = name;
+}
+
+function buildRemoteVisual(r, id){
+  const col = r.color;
+  // 上半身/头部用玩家色做标记，其余保持军绿
+  if (CHAR_SRC && !CHAR_FAILED){
+    const model = skeletonClone(CHAR_SRC);
+    model.position.y = CHAR_OFFSET_Y;
+    r.mesh.add(model);
+    const mixer = new THREE.AnimationMixer(model);
+    const actions = {};
+    for (const c of CHAR_CLIPS) actions[c.name] = mixer.clipAction(c);
+    r.mixer = mixer; r.actions = actions; r.cur = '';
+    charAnimSet(r, 'Idle');
+    attachWeapon(model, r.tyaw);                          // 🔫 枪挂到右手插槽（跟随手部动作）
+    r.weapon = (function(){ let h=null; model.traverse(o=>{ if(!h && o.name && /RightHand$/.test(o.name)) h=o; }); const s = h && h.children.find(c => c.name === 'WeaponSocket'); return s && s.children.length ? s.children[s.children.length-1] : null; })();
+    r.body = model;
+  } else {
+    r.mixer = null; r.actions = null;
+    const body = makeHumanoid(col);                       // 程序化人形兜底
+    r.mesh.add(body);
+    r.body = body;
+  }
+  // 头顶标记：人机=红色，玩家=本人配色
+  const mk = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.5, 4),
+    new THREE.MeshBasicMaterial({ color: r.bot ? 0xff4d4d : col }));
+  mk.position.y = CHAR_H + 0.55; mk.rotation.x = Math.PI;
+  r.marker = mk; r.mesh.add(mk);
+  // 枪口火光（开火时短暂显示）
+  const mz = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.95 }));
+  mz.position.set(0, 1.15, -0.45); mz.visible = false;
+  r.muzzle = mz; r.mesh.add(mz);
+}
+
+function rebuildRemote(r, id){
+  // 清掉旧的子物体，重建
+  for (let i = r.mesh.children.length - 1; i >= 0; i--) r.mesh.remove(r.mesh.children[i]);
+  buildRemoteVisual(r, id);
+}
+
+let _tmpCol = null;
+function ensureRemote(id, colorHex, isBot){
+  let r = remotes.get(id);
+  if (!r){
+    const col = (colorHex != null)
+      ? new THREE.Color(colorHex)
+      : new THREE.Color().setHSL(((Math.abs(id) * 137.5) % 360) / 360, 0.68, 0.56);
+    col.multiplyScalar(0.9);
+    const wrapper = new THREE.Group();
+    wrapper.position.set(0, 0, 0);
+    wrapper.userData.remoteId = id;
+    remoteGroup.add(wrapper);
+    r = { mesh: wrapper, color: col, bot: !!isBot, mixer: null, actions: null, cur: '',
+          tx: 0, tz: 0, tyaw: 0, hp: 100, dead: false, flash: 0, name: 'P' + id, lastX: 0, lastZ: 0 };
+    remotes.set(id, r);
+    buildRemoteVisual(r, id);
+  }
+  if (isBot != null) r.bot = !!isBot;
+  // 射线命中的子网格也要能回溯到 id
+  r.mesh.traverse(o => { o.userData.remoteId = id; });
+  return r;
+}
+
+function removeRemote(id){
+  const r = remotes.get(id);
+  if (r){ remoteGroup.remove(r.mesh); remotes.delete(id); }
+}
+
+function netSend(obj){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+function setNetStatus(txt, ok){
+  const s = document.getElementById('src');
+  if (s){ s.textContent = txt; s.style.borderColor = ok ? 'rgba(90,230,150,.55)' : 'rgba(255,120,120,.55)'; }
+}
+function updateNetCount(){
+  setNetStatus('已连接 · 你是 P' + myId + '（在线 ' + (remotes.size + 1) + '）', true);
+}
+
+/* ---- Tab 计分板 ---- */
+let allPlayers = [];               // 最近一次快照（含自己）
+function showBoard(on){
+  el.board.style.display = on ? 'flex' : 'none';
+  if (on) renderBoard();
+}
+function renderBoard(){
+  // 主排序：累计带出金额（降序）；次排序：击杀数（降序）
+  const rows = allPlayers.slice().sort((a, b) =>
+    ((b.banked || 0) - (a.banked || 0)) || ((b.kills || 0) - (a.kills || 0)));
+  el.boardBody.innerHTML = rows.map((p, i) => {
+    const col = '#' + (p.color >>> 0).toString(16).padStart(6, '0');
+    const rank = (i === 0 && (p.banked || 0) > 0) ? '👑' : (i + 1);
+    return '<tr class="' + (p.id === myId ? 'me' : '') + '">' +
+      '<td>' + rank + '</td>' +
+      '<td><span class="dot" style="background:' + col + '"></span>' + p.name + (p.id === myId ? '（你）' : '') + '</td>' +
+      '<td>' + (p.kills || 0) + '</td>' +
+      '<td>' + (p.banked || 0).toLocaleString() + '</td>' +
+      '<td>' + (p.value || 0).toLocaleString() + '</td>' +
+      '<td class="' + (p.dead ? 'dead' : 'alive') + '">' + (p.dead ? '阵亡' : (p.hp + ' HP')) + '</td>' +
+      '</tr>';
+  }).join('');
+}
+
+/* ---- 📢 击杀播报 ---- */
+function escHtml(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
+function addFeed(m){
+  if (!el.feed) return;
+  const div = document.createElement('div');
+  div.className = 'item' + (m.head ? ' head' : '') + (m.victimId === myId ? ' self' : '');
+  div.innerHTML =
+    (m.head ? '<span class="hs">☠</span>' : '') +
+    '<b>' + escHtml(m.killer) + '</b> 使用' + escHtml(m.weapon || '步枪') +
+    (m.head ? ' <span class="hsTxt">爆头</span>' : '') +
+    ' 击杀了 <b>' + escHtml(m.victim) + '</b>' + (m.victimId === myId ? '（你）' : '');
+  el.feed.appendChild(div);
+  setTimeout(() => { div.classList.add('out'); setTimeout(() => div.remove(), 400); }, 6000);
+  while (el.feed.children.length > 5) el.feed.firstChild.remove();
+}
+
+function inventoryLoss(){ carried = 0; updateHUD(); }
+
+/* ---- 一局结束（撤离成功 / 阵亡）→ 回准备大厅 ---- */
+function scheduleEnd(summary){ raidEndAt = performance.now() + 3200; raidEndSummary = summary; }
+function endRaid(summary){
+  closingIntentionally = true;
+  if (ws){ try { ws.close(); } catch (e) {} }
+  ws = null; netReady = false; myId = null; netCount = -1;
+  remotes.forEach((r, id) => removeRemote(r));
+  buildServerLoot([]);                       // 清空场上物资
+  settled = false; deathUntil = 0; trigger = false;
+  // 清掉上一局的残留显示
+  armor = 0; armorMax = 0; carried = 0; banked = 0; hp = PLAYER_MAX_HP; ammo = MAG_SIZE;
+  zones.A = { enter:null, done:false }; zones.B = { enter:null, done:false };
+  if (controls.isLocked){ try { controls.unlock(); } catch (e) {} }
+  openHall(summary);
+  updateHUD();
+}
+
+/* ---- 收到服务端消息 ---- */
+function onNetMessage(ev){
+  let m; try { m = JSON.parse(ev.data); } catch (e){ return; }
+
+  if (m.t === 'full'){ setNetStatus('房间已满（上限 ' + m.max + ' 人），稍后再试', false); return; }
+
+  if (m.t === 'init'){
+    myId = m.id; netReady = true;
+    if (m.loadout) applyLoadout(m.loadout);              // 带着配装进图
+    if (m.poisonR) poisonR = m.poisonR;                  // 辐射毒区半径
+    SPAWN.x = m.spawn.x; SPAWN.z = m.spawn.z;
+    pos.set(SPAWN.x, 0, SPAWN.z);
+    remotes.forEach((r, id) => removeRemote(id));
+    for (const p of m.players) if (p.id !== myId) onRemoteState(p);
+    allPlayers = m.players.slice();
+    buildServerLoot(m.loot);
+    netSend({ t:'profile', wealth: save.money });         // 上报局外总资产（排行榜用）
+    updateNetCount();
+    updateHUD();
+    return;
+  }
+
+  if (m.t === 'state'){
+    for (const p of m.players) if (p.id !== myId) onRemoteState(p);
+    allPlayers = m.players;
+    if (remotes.size + 1 !== netCount){ netCount = remotes.size + 1; updateNetCount(); }
+    if (el.board.style.display === 'flex') renderBoard();      // 开着计分板就实时刷新
+    return;
+  }
+
+  if (m.t === 'you'){
+    hp = m.hp; carried = m.value; banked = m.banked || 0;
+    armor = m.armor || 0; armorMax = m.armorMax || 0;
+    updateHUD();
+    return;
+  }
+
+  if (m.t === 'hit'){
+    if (m.id === myId){ damageFlash = 1; sfxHit(); }
+    return;
+  }
+  if (m.t === 'died'){
+    pendingKiller = m.killerName || '';
+    save.deaths++; persist();
+    inventoryLoss(); doDefeat();
+    scheduleEnd('你被击倒了：带入的装备已损失（-' + enterCost.toLocaleString() + '），当前总资产 ' + save.money.toLocaleString());
+    return;
+  }
+  if (m.t === 'feed'){ addFeed(m); return; }
+  if (m.t === 'kill'){ if (m.victim === myId) inventoryLoss(); return; }
+
+  if (m.t === 'respawn'){
+    if (m.id === myId) onLocalRespawn(m);
+    else { const r = remotes.get(m.id); if (r){ r.tx = m.x; r.tz = m.z; r.dead = false; } }
+    return;
+  }
+  if (m.t === 'shot'){ const r = remotes.get(m.id); if (r) r.flash = 0.07; return; }
+
+  if (m.t === 'loot'){ buildServerLoot(m.items); return; }
+  if (m.t === 'lootAdd'){ addServerLoot(m.item); return; }
+  if (m.t === 'lootRemove'){ removeServerLoot(m.id); if (m.by === myId) sfxPickup(); return; }
+  if (m.t === 'heal'){ sfxHeal(); updateHUD(); return; }
+
+  if (m.t === 'extracted'){
+    const got = m.got || 0;
+    save.money += got; save.extracts++; save.best = Math.max(save.best || 0, got); persist();
+    resultSub.innerHTML = '带出物资：<span class="val">' + got.toLocaleString() + '</span> 价值';
+    resultZone.textContent = '已存入总资产 · 当前 ' + save.money.toLocaleString();
+    updateHUD();
+    scheduleEnd('撤离成功！带出 ' + got.toLocaleString() + '，总资产 ' + save.money.toLocaleString());
+    return;
+  }
+  if (m.t === 'join' || m.t === 'leave'){ updateNetCount(); return; }
+}
+
+function onRemoteState(p){
+  const r = ensureRemote(p.id, p.color, p.bot);
+  r.tx = p.x; r.tz = p.z; r.tyaw = p.yaw; r.hp = p.hp; r.dead = p.dead; r.name = p.name || ('P' + p.id);
+  if (p.firing) r.flash = 0.08;
+}
+
+function onLocalRespawn(m){
+  pos.set(m.x, 0, m.z); vy = 0; onGround = true;
+  settled = false; hp = PLAYER_MAX_HP; trigger = false;
+  deathUntil = 0; nextBeat = 0; pendingKiller = '';
+  el.death.classList.remove('show');
+  zones.A = { enter:null, done:false };
+  zones.B = { enter:null, done:false };
+  el.result.style.display = 'none';
+  el.prompt.style.display = 'none';
+  el.extract.style.display = 'none';
+  el.damage.style.opacity = '0';
+  resultCard.classList.remove('fail');
+  resultBig.textContent = '撤离成功！';
+  if (!document.pointerLockElement) overlay.style.display = 'flex';
+  updateHUD();
+}
+
+/* ---- 远端角色（玩家 + AI 人机）插值 + 动画 ---- */
+function updateEnemies(dt){
+  for (const r of remotes.values()){
+    const k = Math.min(1, dt * 12);
+    const ox = r.mesh.position.x, oz = r.mesh.position.z;
+    r.mesh.position.x += (r.tx - ox) * k;
+    r.mesh.position.z += (r.tz - oz) * k;
+    // 朝向：slerp 平滑转向，不再瞬间折返
+    _qTarget.setFromEuler(_eTarget.set(0, r.tyaw + MODEL_YAW, 0));
+    r.mesh.quaternion.slerp(_qTarget, Math.min(1, dt * 10));
+    r.mesh.visible = true;                                  // 死亡时也保留（播倒地动画）
+    const spd = Math.hypot(r.mesh.position.x - ox, r.mesh.position.z - oz) / Math.max(dt, 1e-4);
+    if (r.dead) charAnimSet(r, 'Death');                    // ☠ 倒地动画
+    else charAnimSet(r, spd > 2.6 ? 'Run' : (spd > 0.35 ? 'Walk' : 'Idle'));
+    // 动态动画倍速：实际速度 ÷ 动画步幅速度 → 消除脚底打滑
+    if (r.mixer){
+      const stride = r.cur === 'Run' ? RUN_STRIDE : (r.cur === 'Walk' ? WALK_STRIDE : 0);
+      r.mixer.timeScale = stride > 0 ? THREE.MathUtils.clamp(spd / stride, 0.55, 1.8) : 1;
+      r.mixer.update(dt);
+    }          // 动画全权驱动（不要在这里 reset，否则会卡在第 0 帧）
+    if (r.muzzle) r.muzzle.visible = r.flash > 0;
+    if (r.flash > 0) r.flash -= dt;
+  }
+}
+
+/* ---- 连接 / 上报（带自动重连：云服务器冷启动/休眠唤醒时第一次连接常被掐断）---- */
+let wsRetry = 0, wsRetryTimer = null;
+function connectNet(presetId){
+  const url = WS_URL + (presetId ? ('?loadout=' + encodeURIComponent(presetId)) : '');
+  try { ws = new WebSocket(url); }
+  catch (e){ setNetStatus('无法连接 ' + WS_URL, false); return; }
+  ws.onopen = () => { wsRetry = 0; setNetStatus('已连接，等待入场…', true); };
+  ws.onmessage = onNetMessage;
+  ws.onclose = () => {
+    netReady = false;
+    if (closingIntentionally){ closingIntentionally = false; return; }   // 主动断开（撤离/阵亡）不报错
+    if (raidActive && wsRetry < 3){                                      // 自动重连 3 次（1.2s / 2.4s / 3.6s）
+      wsRetry++;
+      setNetStatus('连接中断，正在重连（' + wsRetry + '/3）…', false);
+      clearTimeout(wsRetryTimer);
+      wsRetryTimer = setTimeout(() => { if (raidActive) connectNet(presetId); }, 1200 * wsRetry);
+      return;
+    }
+    setNetStatus('连接断开：' + WS_URL + ' 无响应（刷新页面重试；本地请先运行 node server.js）', false);
+  };
+  ws.onerror = () => { /* 细节交给 onclose 统一提示，避免重复刷屏 */ };
+}
+
+let netAcc = 0, lastShotAt = 0;
+function netTick(dt){
+  netAcc += dt;
+  if (netAcc < 1 / 15) return;            // 15 Hz 上报
+  netAcc = 0;
+  netSend({ t:'state', x:+pos.x.toFixed(2), z:+pos.z.toFixed(2), yaw:+(currentYaw() + Math.PI).toFixed(3),
+            firing: (performance.now() - lastShotAt) < 130 });
+}
+
+/* ---- 服务端物资箱同步（谁先按 E 谁拿到，由服务端裁决） ---- */
+lootGroup = new THREE.Group(); lootGroup.name = 'Loot'; scene.add(lootGroup);
+const serverLoot = new Map();          // id -> 本地记录
+
+function buildServerLoot(items){
+  for (const id of [...serverLoot.keys()]) removeServerLoot(id);
+  for (const it of (items || [])) addServerLoot(it);
+}
+function addServerLoot(it){
+  if (!it || serverLoot.has(it.id)) return;
+  const st = LOOT_STYLE[it.kind] || LOOT_STYLE.loot;
+  const mesh = makeLootModel(it.kind);
+  const y = st.y;
+  mesh.position.set(it.x, y, it.z);
+  mesh.userData.value = it.value;
+  mesh.userData.kind = it.kind;
+  mesh.userData.lootId = it.id;
+  mesh.traverse(o => { o.userData.lootId = it.id; });      // 子网格也能回溯
+  lootGroup.add(mesh);
+  const rec = { mesh, baseY: y, phase: Math.random() * Math.PI * 2, value: it.value, kind: it.kind, id: it.id };
+  lootItems.push(rec);
+  serverLoot.set(it.id, rec);
+}
+function removeServerLoot(id){
+  const rec = serverLoot.get(id);
+  if (!rec) return;
+  if (lootGroup) lootGroup.remove(rec.mesh);
+  const i = lootItems.indexOf(rec);
+  if (i >= 0) lootItems.splice(i, 1);
+  serverLoot.delete(id);
+}
+
+/* 撤离读条（屏幕中央环形进度） */
+function updateExtractBar(){
+  if (settled){ el.extract.style.display = 'none'; return; }
+  let key = null;
+  if (zones.A.enter !== null && !zones.A.done) key = 'A';
+  else if (zones.B.enter !== null && !zones.B.done) key = 'B';
+  if (key === null){ el.extract.style.display = 'none'; return; }
+  const st = zones[key], need = EXTRACT_HOLD[key];
+  const held = Math.min(elapsed() - st.enter, need);
+  el.extract.style.display = 'block';
+  el.extract.style.setProperty('--p', (held / need).toFixed(3));
+  el.extract.querySelector('.lbl').textContent = '撤离中 ' + held.toFixed(1) + ' / ' + need + 's';
+}
+
+/* ===================== 玩家武器（左键开火 · F 换弹） ===================== */
+let MAG_SIZE = 12, RELOAD_TIME = 1.1, FIRE_INTERVAL = 0.30;   // 默认 = 手枪（跑刀仔）
+let WEAPON_AUTO = false, WEAPON_NAME = '手枪';
+let ammo = MAG_SIZE, reloading = false, reloadT = 0;
+let fireCd = 0, spread = 0, muzzleT = 0, recoil = 0, trigger = false, kills = 0, semiFired = false;
+let armor = 0, armorMax = 0;
+
+// 应用局外配装：进入对局时由服务端下发的 loadout 驱动（伤害由服务端算）
+function applyLoadout(lo){
+  if (!lo) return;
+  MAG_SIZE = lo.mag; RELOAD_TIME = lo.reload; FIRE_INTERVAL = lo.fireIv;
+  WEAPON_AUTO = !!lo.auto; WEAPON_NAME = lo.weapon;
+  P.speedMul = lo.speed || 1;
+  armor = lo.armor || 0; armorMax = lo.armor || 0;      // 初始护甲（后续由服务端 you 包同步）
+  ammo = MAG_SIZE; reloading = false; reloadT = 0; fireCd = 0; spread = 0; recoil = 0;
+  trigger = false; semiFired = false;
+  el.ammo.classList.remove('reloading');
+  el.weapon.textContent = WEAPON_NAME;
+  updateAmmoHUD();
+  updateHUD();
+}
+
+const shotRay = new THREE.Raycaster();
+const _dir = new THREE.Vector3(), _pe = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function applyPitch(d){
+  _pe.setFromQuaternion(camera.quaternion, 'YXZ');
+  _pe.x = Math.max(-1.45, Math.min(1.45, _pe.x + d));
+  camera.quaternion.setFromEuler(_pe);
+}
+
+function updateAmmoHUD(){ el.ammoMag.textContent = ammo; }
+
+function startReload(){
+  if (reloading || ammo >= MAG_SIZE || settled) return;
+  reloading = true; reloadT = RELOAD_TIME;
+  el.ammo.classList.add('reloading');
+  sfxReload();
+}
+
+function fireShot(){
+  if (reloading || settled || fireCd > 0) return;
+  if (ammo <= 0){ startReload(); return; }
+  ammo--; fireCd = FIRE_INTERVAL;
+  spread = Math.min(1, spread + 0.34);        // 准星扩散
+  muzzleT = 0.055;                            // 枪口火光
+  recoil += 0.014; applyPitch(0.014);         // 后坐力抬枪
+  el.muzzle.style.opacity = '1';
+  // 3D 枪口火光 + 弹壳抛出
+  if (vmFlash){
+    vmFlash.visible = true;
+    vmFlash.rotation.z = Math.random() * 6.28;
+    const fs = 0.85 + Math.random() * 0.5;
+    vmFlash.scale.set(fs, fs, fs);
+    vmFlashT = 0.05;
+    vmLight.intensity = 4.2;
+  }
+  ejectShell();
+  sfxShot();
+
+  const s = 0.004 + spread * 0.03;            // 扩散影响弹道
+  _dir.set((Math.random() * 2 - 1) * s, (Math.random() * 2 - 1) * s, -1).normalize().applyQuaternion(camera.quaternion);
+  shotRay.set(camera.position, _dir);
+  shotRay.far = 300;
+  const remoteMeshes = [];
+  for (const r of remotes.values()) if (!r.dead) remoteMeshes.push(r.mesh);
+  const hits = shotRay.intersectObjects(mapSolids.concat(remoteMeshes), true);   // 递归：角色是组合体
+  let hitId = null, head = false;
+  if (hits.length){
+    let o = hits[0].object;
+    while (o && o.userData.remoteId == null) o = o.parent;     // 命中子网格 → 回溯到角色
+    if (o && o.userData.remoteId != null){
+      hitId = o.userData.remoteId;
+      const rr = remotes.get(hitId);
+      const baseY = rr ? rr.mesh.position.y : 0;
+      head = hits[0].point.y > baseY + 1.42;                   // 1.42m 以上算爆头
+    }
+  }
+  lastShotAt = performance.now();
+  netSend({ t:'shoot', dx:+_dir.x.toFixed(4), dy:+_dir.y.toFixed(4), dz:+_dir.z.toFixed(4), hit:hitId, head });
+  updateAmmoHUD();
+}
+
+function updateWeapon(dt){
+  if (fireCd > 0) fireCd -= dt;
+  spread = Math.max(0, spread - dt * 1.7);
+  if (muzzleT > 0){ muzzleT -= dt; if (muzzleT <= 0) el.muzzle.style.opacity = '0'; }
+  if (recoil > 0){ const r = Math.min(recoil, dt * 0.6); recoil -= r; applyPitch(-r); }
+  if (reloading){
+    reloadT -= dt;
+    el.reloadFill.style.width = Math.max(0, (1 - reloadT / RELOAD_TIME) * 100) + '%';
+    if (reloadT <= 0){ reloading = false; ammo = MAG_SIZE; el.ammo.classList.remove('reloading'); updateAmmoHUD(); }
+  }
+  if (trigger && controls.isLocked && !settled && !reloading){
+    if (ammo > 0){
+      if (WEAPON_AUTO){ if (fireCd <= 0) fireShot(); }
+      else if (!semiFired && fireCd <= 0){ fireShot(); semiFired = true; }   // 单发武器：一次点击一发
+    } else startReload();                     // 打空自动换弹
+  }
+  el.crosshair.style.setProperty('--spread', (7 + spread * 16).toFixed(1) + 'px');
+  updateViewModel(dt);
+}
+
+window.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  resumeAudio();
+  if (controls.isLocked && !settled){ trigger = true; semiFired = false; }
+});
+window.addEventListener('mouseup', e => { if (e.button === 0) trigger = false; });
+window.addEventListener('blur', () => { trigger = false; });
+
+/* ===================== 主循环 ===================== */
+const clock = new THREE.Clock();
+const fwd = new THREE.Vector3(), right = new THREE.Vector3();
+
+function update(dt){
+  // 输入方向
+  let f = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
+  let s = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+  if ((f || s) && gameStarted && !settled){
+    const len = Math.hypot(f, s); f /= len; s /= len;
+    const speed = (keys.shift ? P.run : P.walk) * (P.speedMul || 1);   // 负重配装会略慢
+    const yaw = currentYaw();                        // 正确的偏航角（YXZ，不随俯仰漂移）
+    const fX = -Math.sin(yaw), fZ = -Math.cos(yaw);  // 前向（水平投影）
+    const rX =  Math.cos(yaw), rZ = -Math.sin(yaw);  // 右向
+    const dx = (fX * f + rX * s) * speed * dt;
+    const dz = (fZ * f + rZ * s) * speed * dt;
+    if (dx && !blocked(pos.x + dx, pos.z, pos.y)) pos.x += dx;
+    if (dz && !blocked(pos.x, pos.z + dz, pos.y)) pos.z += dz;
+  }
+  // 重力 + 支撑
+  vy -= P.g * dt;
+  pos.y += vy * dt;
+  const sup = supportAt(pos.x, pos.z, pos.y);
+  if (pos.y <= sup && vy <= 0){ pos.y = sup; vy = 0; onGround = true; }
+  else onGround = false;
+  // 边界
+  pos.x = Math.min(BOUND, Math.max(-BOUND, pos.x));
+  pos.z = Math.min(BOUND, Math.max(-BOUND, pos.z));
+  if (pos.y < -10) resetRun();
+
+  camera.position.set(pos.x, pos.y + P.eye, pos.z);
+
+  // 阳光阴影相机跟随玩家：近处 ±70m 高精度，远处交给雾和远景地面
+  sun.target.position.set(pos.x, 0, pos.z);
+  sun.position.copy(sun.target.position).add(SUN_OFF);
+  sun.target.updateMatrixWorld();
+
+  // 疾跑时轻微拉大 FOV（"带风"速度感）
+  const wantFov = (gameStarted && !settled && keys.shift && (keys.w || keys.a || keys.s || keys.d)) ? RUN_FOV : BASE_FOV;
+  if (Math.abs(camera.fov - wantFov) > 0.05){
+    camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 6);
+    camera.updateProjectionMatrix();
+  }
+
+  // 物资箱漂浮 + 自转
+  const tt = performance.now() * 0.001;
+  for (let i = 0; i < lootItems.length; i++){
+    const it = lootItems[i];
+    it.mesh.position.y = it.baseY + Math.sin(tt * 2 + it.phase) * 0.16;
+    it.mesh.rotation.y += dt * 1.1;
+  }
+
+  // 受击红屏衰减
+  if (damageFlash > 0){
+    damageFlash = Math.max(0, damageFlash - dt * 2.0);
+    el.damage.style.opacity = (damageFlash * 0.85).toFixed(3);
+  } else if (el.damage.style.opacity !== '0'){
+    el.damage.style.opacity = '0';
+  }
+
+  // ☢ 辐射毒区绿屏警告
+  const inRad = poisonR > 0 && !settled && Math.hypot(pos.x, pos.z) < poisonR;
+  el.rad.style.opacity = inRad ? '1' : '0';
+
+  // 阵亡倒计时 + 循环心跳
+  if (deathUntil > 0){
+    const left = deathUntil - performance.now();
+    if (left <= 0){
+      deathUntil = 0;
+      el.death.classList.remove('show');
+    } else {
+      el.deathSec.textContent = Math.max(1, Math.ceil(left / 1000));
+      if (performance.now() >= nextBeat){ nextBeat = performance.now() + 720; sfxHeartbeat(); }
+    }
+  }
+
+  // 一局结束（阵亡 / 撤离）→ 结算后回准备大厅
+  if (raidEndAt > 0 && performance.now() >= raidEndAt){
+    raidEndAt = 0;
+    endRaid(raidEndSummary);
+  }
+
+  updateEnemies(dt);                 // 远端玩家插值
+  netTick(dt);                       // 上报自身状态
+  updateWeapon(dt);                  // 开火 / 换弹 / 后坐力
+  updateAim();                       // 准星拾取
+  if (timer.started) updateZones();  // 撤离判定
+  updateExtractBar();                // 撤离读条
+  updateHUD();
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  update(dt);
+  renderer.render(scene, camera);
+}
+
+/* ===================== 启动 ===================== */
+resetRun();
+timer.started = false; timer.acc = 0; timer.lastT = null;
+bootScene();                         // 先载 HDRI + PBR 贴图，再建地图/模型
+animate();
+openHall();                          // 先进准备大厅（选好配装再连接进图）
+
+// 调试出口（可在浏览器控制台直接访问，便于调参/定位）
+window.GREYBOX = { scene, camera, renderer, pos, timer, resetRun, controls, P, SPAWN, EXA, EXB, COL,
+                   update, keys, currentYaw, zones, tryPickup, updateZones, doExtract, THREE,
+                   doDefeat, updateEnemies, EXTRACT_HOLD, fireShot, startReload, updateWeapon, mapSolids,
+                   netSend, connectNet, remotes, serverLoot, WS_URL, onNetMessage,
+                   showBoard, renderBoard, blocked, addFeed, PRESETS,
+                   renderHall, openHall, enterRaid, endRaid, applyLoadout, persist, SAVE_KEY,
+                   get save(){ return save; }, set save(v){ save = v; },
+                   get selPreset(){ return selPreset; }, set selPreset(v){ selPreset = v; },
+                   get raidActive(){ return raidActive; }, get armor(){ return armor; },
+                   get allPlayers(){ return allPlayers; },
+                   get deathUntil(){ return deathUntil; }, get pendingKiller(){ return pendingKiller; },
+                   get myId(){ return myId; }, get netReady(){ return netReady; },
+                   get ws(){ return ws; },
+                   get ammo(){ return ammo; }, get reloading(){ return reloading; },
+                   get trigger(){ return trigger; }, set trigger(v){ trigger = v; },
+                   get spread(){ return spread; },
+                   get lootItems(){ return lootItems; }, get enemies(){ return enemies; },
+                   get carried(){ return carried; }, set carried(v){ carried = v; },
+                   get banked(){ return banked; }, set banked(v){ banked = v; },
+                   get settled(){ return settled; }, set settled(v){ settled = v; },
+                   get aimed(){ return aimed; },
+                   get hp(){ return hp; }, set hp(v){ hp = v; }, get gameStarted(){ return gameStarted; } };
+
+// 若模块异常给出提示
+window.addEventListener('error', ev => {
+  const el2 = document.getElementById('err');
+  if (el2){ el2.style.display = 'block'; el2.textContent = '加载出错：' + (ev.message || ev.error); }
+});
+</script>
+</body>
+</html>
