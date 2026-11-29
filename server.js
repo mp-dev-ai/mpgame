@@ -238,7 +238,7 @@ function snapshot(){
     arr.push({
       id: p.id, name: p.name, color: p.color,
       x: +p.x.toFixed(2), z: +p.z.toFixed(2), yaw: +p.yaw.toFixed(2),
-      hp: p.hp, armor: p.armor, weapon: p.preset.weapon, preset: p.preset.id,
+      hp: p.hp, armor: p.armor, weapon: p.preset.weapon, weaponKey: p.preset.weaponKey || 'rifle', preset: p.preset.id,
       dead: p.dead, firing: p.firing,
       kills: p.kills, value: p.value, banked: p.banked, wealth: p.wealth
     });
