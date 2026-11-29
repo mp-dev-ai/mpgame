@@ -2113,6 +2113,8 @@ function enterRaid(){
   save.money -= cost; save.runs++; save.loadout = Object.assign({}, loadout); persist();
   enterCost = cost;
   raidActive = true;
+  settled = false; deathUntil = 0; pendingKiller = ''; trigger = false;   // 清掉上一局残留，避免进图被锁
+  document.getElementById('death').classList.remove('show');
   document.getElementById('hall').classList.remove('show');
   connectNet(loadout);
   if (IS_TOUCH) startTouchGame();
@@ -2918,6 +2920,7 @@ function onNetMessage(ev){
     return;
   }
   if (m.t === 'died'){
+    if (!raidActive){ return; }                 // 已经回大厅/换局：忽略迟到的死亡广播
     pendingKiller = m.killerName || '';
     const lostLoot = carried;                 // 先记住死前战利品，再清空
     save.deaths++; persist();
