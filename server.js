@@ -305,7 +305,7 @@ function killPlayer(victim, killer, head){
 /* ================= 4.5 AI 人机（服务端权威，所有玩家都能看到） ================= */
 const BOTS = [];
 const BOT_COUNT = 4;
-const BOT_HP = 100, BOT_DMG = 15, BOT_FIRE_CD = 1.2, BOT_VIEW = 26, BOT_FIRE_RANGE = 26;
+const BOT_HP = 100, BOT_DMG = 15, BOT_FIRE_CD = 1.2, BOT_VIEW = 42, BOT_FIRE_RANGE = 30;
 const SIGHT = BOXES.filter(b => b.y1 > 1.6 && b.y0 < 1.7);   // 挡视线的墙
 
 function losBlocked(x0, z0, x1, z1){
@@ -350,9 +350,14 @@ function spawnBots(){
   for (let i = 0; i < BOT_COUNT; i++){
     const sp = botSpawnPoint();
     const id = -(botSeq);
-    BOTS.push({ id, name: 'AI-' + botSeq, x: sp.x, z: sp.z, yaw: Math.PI,
+    // 最后一只安排成「塔基巡逻兵」：在瞭望塔 (135,95) 附近晃，方便玩家在塔上遭遇
+    const isTowerGuard = (i === BOT_COUNT - 1);
+    const hx = isTowerGuard ? 135 : sp.x;
+    const hz = isTowerGuard ? 108 : sp.z;
+    BOTS.push({ id, name: 'AI-' + botSeq, x: hx, z: hz, yaw: Math.PI,
                 hp: BOT_HP, armor: 0, kills: 0, alert: 0, cd: 1 + Math.random() * 1.2,
-                tgt: null, repathT: 0, dead: false, respawnAt: 0, firing: false, fireT: 0 });
+                tgt: null, repathT: 0, dead: false, respawnAt: 0, firing: false, fireT: 0,
+                home: isTowerGuard ? { x: 135, z: 108 } : null });
     botSeq++;
   }
 }
@@ -373,17 +378,18 @@ function updateBots(dt){
       const d = Math.hypot(p.x - b.x, p.z - b.z);
       if (d < BOT_VIEW && d < bestD && !losBlocked(b.x, b.z, p.x, p.z)){ best = p; bestD = d; }
     }
-    b.alert = best ? 1.6 : Math.max(0, b.alert - dt);
+    b.alert = best ? 3.5 : Math.max(0, b.alert - dt);   // 丢失视野后还会继续追 3.5 秒
 
     let tx, tz, spd;
-    if (best){ tx = best.x; tz = best.z; spd = 3.4; b.tgt = { x: tx, z: tz }; }
+    if (best){ tx = best.x; tz = best.z; spd = 4.6; b.tgt = { x: tx, z: tz }; }
     else if (b.alert > 0 && b.tgt){ tx = b.tgt.x; tz = b.tgt.z; spd = 3.0; }
     else {
       spd = 1.6; b.repathT -= dt;
       if (!b.tgt || b.repathT <= 0 || Math.hypot(b.tgt.x - b.x, b.tgt.z - b.z) < 2){
-        for (let i = 0; i < 12; i++){
-          const a = Math.random() * Math.PI * 2, r = 8 + Math.random() * 18;
-          const nx = b.x + r * Math.cos(a), nz = b.z + r * Math.sin(a);
+        for (let i = 0; i < 14; i++){
+          const a = Math.random() * Math.PI * 2, r = 6 + Math.random() * 16;
+          const bx0 = b.home ? b.home.x : b.x, bz0 = b.home ? b.home.z : b.z;
+          const nx = bx0 + r * Math.cos(a), nz = bz0 + r * Math.sin(a);
           if (!botBlocked(nx, nz)){ b.tgt = { x:nx, z:nz }; break; }
         }
         b.repathT = 3 + Math.random() * 3;
@@ -496,6 +502,13 @@ wss.on('connection', (ws, req) => {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     const me = players.get(id);
     if (!me) return;
+
+    if (m.t === 'leave'){                     // 客户端主动离开：立刻移除，避免地图里留"幽灵"
+      players.delete(id);
+      broadcast({ t: 'leave', id });
+      try { ws.close(); } catch (e) {}
+      return;
+    }
 
     if (m.t === 'state'){
       me.x = +m.x || 0; me.z = +m.z || 0; me.yaw = +m.yaw || 0;
