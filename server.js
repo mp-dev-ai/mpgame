@@ -619,8 +619,12 @@ wss.on('connection', (ws, req) => {
 
     if (m.t === 'extract'){
       if (me.dead) return;
-      const inZone = EXTRACTS.some(z => Math.hypot(z.x - me.x, z.z - me.z) < z.r);
-      if (!inZone) return;
+      // 容错 5m：丢包/延迟导致服务端位置略滞后时，仍判定为进圈
+      const inZone = EXTRACTS.some(z => Math.hypot(z.x - me.x, z.z - me.z) < z.r + 5);
+      if (!inZone){
+        send(me, { t: 'extractFail', x: +me.x.toFixed(1), z: +me.z.toFixed(1) });   // 明确回执，别装作成功
+        return;
+      }
       me.banked += me.value;
       const got = me.value;
       me.value = 0;
