@@ -318,10 +318,17 @@ function losBlocked(x0, z0, x1, z1){
   }
   return false;
 }
+// 瞭望塔区域（塔体 + 楼梯）：人机在这里把台阶/楼板视为可通行，
+// 于是能跟着玩家"走"上塔（客户端会用地面高度把人机抬到台阶/平台上）
+const TOWER_ZONE = { x0: 129, x1: 141, z0: 88, z1: 119, top: 8.35 };
+
 function botBlocked(x, z){
   const R = 1.0;
+  const inTower = x > TOWER_ZONE.x0 - R && x < TOWER_ZONE.x1 + R &&
+                  z > TOWER_ZONE.z0 - R && z < TOWER_ZONE.z1 + R;
   for (const b of BOXES){
     if (b.y1 <= STEP_H) continue;
+    if (inTower && b.y1 <= TOWER_ZONE.top) continue;   // 塔内：台阶与楼板放行（女儿墙仍阻挡）
     if (b.y0 >= 1.6) continue;
     if (x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) return true;
   }
