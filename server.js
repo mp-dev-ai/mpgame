@@ -237,7 +237,7 @@ function snapshot(){
   for (const p of players.values()){
     arr.push({
       id: p.id, name: p.name, color: p.color,
-      x: +p.x.toFixed(2), z: +p.z.toFixed(2), yaw: +p.yaw.toFixed(2),
+      x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(p.y || 0).toFixed(2), yaw: +p.yaw.toFixed(2),
       hp: p.hp, armor: p.armor, weapon: p.preset.weapon, weaponKey: p.preset.weaponKey || 'rifle', preset: p.preset.id,
       dead: p.dead, firing: p.firing,
       kills: p.kills, value: p.value, banked: p.banked, wealth: p.wealth
@@ -511,7 +511,8 @@ wss.on('connection', (ws, req) => {
     }
 
     if (m.t === 'state'){
-      me.x = +m.x || 0; me.z = +m.z || 0; me.yaw = +m.yaw || 0;
+      me.x = +m.x || 0; me.z = +m.z || 0; me.y = +m.y || 0; me.yaw = +m.yaw || 0;
+      me.lastSeen = Date.now();
       me.firing = !!m.firing;
       return;
     }
@@ -682,6 +683,16 @@ setInterval(() => {
       p.poisonAcc = 0;
     }
   }
+  // 心跳超时清理：崩溃/断网没触发 close 的"幽灵玩家"，20 秒没消息就移除
+  for (const [pid, p] of [...players.entries()]){
+    const last = p.lastSeen || p.joinedAt || now;
+    if (now - last > 45000){
+      players.delete(pid);
+      broadcast({ t: 'leave', id: pid });
+      console.log('[退出] ' + p.name + ' 心跳超时，已移除（在线 ' + players.size + '/' + MAX_PLAYERS + '）');
+    }
+  }
+
   if (players.size) broadcast({ t: 'state', players: snapshot() });
 }, TICK_MS);
 

@@ -2875,7 +2875,7 @@ function ensureRemote(id, colorHex, isBot){
     wrapper.userData.remoteId = id;
     remoteGroup.add(wrapper);
     r = { mesh: wrapper, color: col, bot: !!isBot, mixer: null, actions: null, cur: '',
-          tx: 0, tz: 0, tyaw: 0, hp: 100, dead: false, flash: 0, name: 'P' + id, weaponKey: 'rifle', lastX: 0, lastZ: 0 };
+          tx: 0, tz: 0, ty: 0, tyaw: 0, hp: 100, dead: false, flash: 0, name: 'P' + id, weaponKey: 'rifle', lastX: 0, lastZ: 0 };
     remotes.set(id, r);
     buildRemoteVisual(r, id);
   }
@@ -3080,6 +3080,7 @@ function onRemoteState(p){
   const r = ensureRemote(p.id, p.color, p.bot);
   const wasName = r.name, wasWeapon = r.weaponKey;
   r.tx = p.x; r.tz = p.z; r.tyaw = p.yaw; r.hp = p.hp; r.dead = p.dead; r.name = p.name || ('P' + p.id);
+  r.ty = (typeof p.y === 'number') ? p.y : groundAt(p.x, p.z);   // 用服务端同步的高度（塔顶/楼梯都准）
   if (p.weaponKey) r.weaponKey = p.weaponKey;
   if (wasName !== r.name && r.tag) updateRemoteTag(r);
   if (wasWeapon !== r.weaponKey){ rebuildRemote(r, p.id); r.tag = r.tag || null; updateRemoteTag(r); }
@@ -3112,7 +3113,8 @@ function updateEnemies(dt){
     const ox = r.mesh.position.x, oz = r.mesh.position.z;
     r.mesh.position.x += (r.tx - ox) * k;
     r.mesh.position.z += (r.tz - oz) * k;
-    r.mesh.position.y = groundAt(r.mesh.position.x, r.mesh.position.z);   // 踩楼梯/上塔顶时跟着抬高
+    // 高度平滑插值到服务端给的高度（塔顶 8.3 也能正确显示）
+    r.mesh.position.y += (r.ty - r.mesh.position.y) * Math.min(1, dt * 10);
     // 朝向：slerp 平滑转向，不再瞬间折返
     _qTarget.setFromEuler(_eTarget.set(0, r.tyaw + MODEL_YAW, 0));
     r.mesh.quaternion.slerp(_qTarget, Math.min(1, dt * 10));
@@ -3162,7 +3164,8 @@ function netTick(dt){
   netAcc += dt;
   if (netAcc < 1 / 15) return;            // 15 Hz 上报
   netAcc = 0;
-  netSend({ t:'state', x:+pos.x.toFixed(2), z:+pos.z.toFixed(2), yaw:+(currentYaw() + Math.PI).toFixed(3),
+  netSend({ t:'state', x:+pos.x.toFixed(2), z:+pos.z.toFixed(2), y:+pos.y.toFixed(2),
+            yaw:+(currentYaw() + Math.PI).toFixed(3),
             firing: (performance.now() - lastShotAt) < 130 });
 }
 
