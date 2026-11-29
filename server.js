@@ -405,6 +405,48 @@ function updateBots(dt){
   }
 }
 
+
+/* ===== V4 自由配装：武器 / 护甲 / 道具（服务端权威数值） ===== */
+const WEAPONS = {
+  pistol: { key:'pistol', name:'手枪',   dmg:12, auto:false, mag:12, reload:1.1, fireIv:0.30, speed:1.00, cost:0 },
+  rifle:  { key:'rifle',  name:'步枪',   dmg:25, auto:true,  mag:30, reload:1.6, fireIv:0.11, speed:1.00, cost:1500 },
+  sniper: { key:'sniper', name:'狙击枪', dmg:80, auto:false, mag:5,  reload:2.2, fireIv:0.55, speed:0.94, cost:4000 }
+};
+const ARMORS = {
+  none:  { key:'none',  name:'无甲', armor:0,   speed:1.00, cost:0 },
+  light: { key:'light', name:'轻甲', armor:35,  speed:0.98, cost:800 },
+  heavy: { key:'heavy', name:'重甲', armor:100, speed:0.90, cost:2500 }
+};
+const GADGETS = {
+  none:    { key:'none',    name:'无道具', cost:0 },
+  med:     { key:'med',     name:'医疗包', cost:400 },
+  grenade: { key:'grenade', name:'手雷',   cost:600 }
+};
+
+/* 把 "rifle.light.med" 或旧预设 id 解析成一套配装 */
+function parseLoadout(raw){
+  if (raw && raw.indexOf('.') > 0){
+    const [w, a, g] = raw.split('.');
+    if (WEAPONS[w] && ARMORS[a] && (GADGETS[g] || !g)){
+      const wp = WEAPONS[w], ar = ARMORS[a], gd = GADGETS[g] || GADGETS.med;
+      return {
+        id: w + '.' + a + '.' + (g || 'none'),
+        name: wp.name + ' / ' + ar.name,
+        weapon: wp.name, weaponKey: w, dmg: wp.dmg, auto: wp.auto, mag: wp.mag,
+        reload: wp.reload, fireIv: wp.fireIv,
+        armor: ar.armor, speed: Math.min(wp.speed, ar.speed),
+        gadgetKey: gd.key, gadget: gd.name,
+        cost: wp.cost + ar.cost + gd.cost
+      };
+    }
+  }
+  return null;
+}
+
+function cleanName(s){
+  return String(s || '').replace(/[<>&"']/g, '').trim().slice(0, 12);
+}
+
 /* ================= 5. 连接与消息 ================= */
 const wss = new WebSocketServer({ server });
 
@@ -414,19 +456,23 @@ wss.on('connection', (ws, req) => {
     ws.close();
     return;
   }
-  // 配装由连接 URL 带入： ws://host/?loadout=std
-  let presetId = 'knife';
+  // 配装与昵称由连接 URL 带入： ws://host/?loadout=rifle.light.med&name=老王
+  let preset = PRESETS.knife;
+  let customName = '';
   try {
     const u = new URL(req.url, 'http://localhost');
     const raw = u.searchParams.get('loadout');
-    if (raw && PRESETS[raw]) presetId = raw;
+    const nm = cleanName(u.searchParams.get('name'));
+    if (nm) customName = nm;
+    const parsed = parseLoadout(raw);
+    if (parsed) preset = parsed;
+    else if (raw && PRESETS[raw]) preset = PRESETS[raw];
   } catch (e) {}
-  const preset = PRESETS[presetId];
 
   const id = nextId++;
   const sp = pickSpawn();                                   // 出生点错开，避免和别人重叠
   const p = {
-    id, name: 'P' + id, ws, color: colorFor(id),
+    id, name: customName || ('P' + id), ws, color: colorFor(id),
     x: sp.x, z: sp.z, yaw: Math.PI,
     hp: PLAYER_MAX_HP, armor: preset.armor, preset,
     value: 0, banked: 0, kills: 0, wealth: 0,
@@ -452,6 +498,44 @@ wss.on('connection', (ws, req) => {
 
     if (m.t === 'profile'){                     // 客户端上报局外总资产（给排行榜显示）
       me.wealth = Math.max(0, +m.wealth || 0);
+      return;
+    }
+
+
+    if (m.t === 'rename'){
+      const nm = cleanName(m.name);
+      if (nm){
+        me.name = nm;
+        broadcast({ t: 'rename', id: me.id, name: nm });
+      }
+      return;
+    }
+
+    if (m.t === 'heal'){                        // 医疗包：+50 血，每种配装一次
+      if (me.dead) return;
+      me.hp = Math.min(PLAYER_MAX_HP, me.hp + 50);
+      me.usedGadget = true;
+      send(me, { t: 'you', hp: me.hp, armor: me.armor, weapon: me.preset.weapon, kills: me.kills,
+                 armorMax: me.preset.armor, value: me.value, banked: me.banked });
+      broadcast({ t: 'hit', id: me.id, hp: me.hp, armor: me.armor, by: me.id });
+      return;
+    }
+
+    if (m.t === 'nade'){                        // 手雷：落点 6 米内造成 70 伤害
+      if (me.dead) return;
+      const gx = +m.x || 0, gz = +m.z || 0;
+      broadcast({ t: 'nade', x: gx, z: gz });
+      for (const p of players.values()){
+        if (p.id === me.id || p.dead) continue;
+        if (Math.hypot(p.x - gx, p.z - gz) <= 6) applyDamage(p, 70);
+      }
+      for (const b of BOTS){
+        if (b.dead) continue;
+        if (Math.hypot(b.x - gx, b.z - gz) <= 6){
+          b.hp -= 70;
+          if (b.hp <= 0){ b.dead = true; b.respawnAt = Date.now() + 6000; broadcast({ t:'botDown', id: b.id, by: me.id }); }
+        }
+      }
       return;
     }
 
