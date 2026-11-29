@@ -232,6 +232,21 @@ function hslHex(h, s, l){
 }
 const colorFor = id => hslHex((id * 137.5) % 360, 68, 56);
 
+
+/* 2D 坐标 → 可站立面高度（塔顶/楼梯都能算对）：取该点上方 8.4m 内最高的盒子顶面 */
+function groundY(x, z){
+  // 只对瞭望塔区域做高度补偿（塔/楼梯）；其他区域一律按地面 0，
+  // 否则集装箱屋顶（4~6m）会被当成"地面"把人机抬上去
+  if (x < TOWER_ZONE.x0 - 1 || x > TOWER_ZONE.x1 + 1 ||
+      z < TOWER_ZONE.z0 - 1 || z > TOWER_ZONE.z1 + 1) return 0;
+  let best = 0;
+  for (const b of BOXES){
+    if (b.y1 > 8.4) continue;
+    if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 > best) best = b.y1;
+  }
+  return best;
+}
+
 function snapshot(){
   const arr = [];
   for (const p of players.values()){
@@ -246,7 +261,7 @@ function snapshot(){
   for (const b of BOTS){                                   // AI 人机也进快照
     arr.push({
       id: b.id, name: b.name, color: 0xff4d4d, bot: true,
-      x: +b.x.toFixed(2), z: +b.z.toFixed(2), yaw: +b.yaw.toFixed(2),
+      x: +b.x.toFixed(2), z: +b.z.toFixed(2), y: +groundY(b.x, b.z).toFixed(2), yaw: +b.yaw.toFixed(2),
       hp: b.hp, armor: 0, weapon: '步枪', preset: 'bot',
       dead: b.dead, firing: b.firing,
       kills: b.kills, value: 0, banked: 0, wealth: 0
@@ -492,6 +507,7 @@ wss.on('connection', (ws, req) => {
     dead: false, respawnAt: 0, firing: false
   };
   players.set(id, p);
+  for (const l of loot) if (l.y === undefined) l.y = +groundY(l.x, l.z).toFixed(2);
   send(p, { t: 'init', id, name: p.name, spawn: { x: sp.x, z: sp.z },
             players: snapshot(), loot, extracts: EXTRACTS, max: MAX_PLAYERS,
             poisonR: POISON_R, loadout: preset });          // 客户端据此设置武器/护甲/移速 + 毒区半径

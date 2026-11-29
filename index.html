@@ -3181,7 +3181,7 @@ function addServerLoot(it){
   if (!it || serverLoot.has(it.id)) return;
   const st = LOOT_STYLE[it.kind] || LOOT_STYLE.loot;
   const mesh = makeLootModel(it.kind);
-  const y = st.y;
+  const y = (typeof it.y === 'number') ? it.y + st.y : st.y;   // 落在楼梯/塔顶时抬高
   mesh.position.set(it.x, y, it.z);
   mesh.userData.value = it.value;
   mesh.userData.kind = it.kind;
